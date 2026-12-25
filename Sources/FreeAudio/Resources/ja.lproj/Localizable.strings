@@ -362,6 +362,10 @@
 "crossfeed.natural" = "ナチュラル";
 "crossfeed.chuMoy" = "Chu Moy";
 "crossfeed.janMeier" = "Jan Meier";
+"loudness.title" = "小音量ラウドネス";
+"loudness.help" = "小さな音量で聞こえにくくなる低音を補います。ひずまないよう、全体を同じ dB だけ下げて余裕を作ります。";
+"loudness.now" = "現在の音量に合わせて低音を %@ dB 補っています";
+"loudness.none" = "十分な音量なので補っていません";
 "action.visualizer" = "ビジュアライザ";
 "settings.live" = "ライブスペクトラム";
 "settings.spectrum" = "メニューの一番上にスペクトラムを表示";

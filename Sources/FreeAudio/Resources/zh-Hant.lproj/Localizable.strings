@@ -362,6 +362,10 @@
 "crossfeed.natural" = "自然";
 "crossfeed.chuMoy" = "Chu Moy";
 "crossfeed.janMeier" = "Jan Meier";
+"loudness.title" = "低音量補償";
+"loudness.help" = "音量小時補回耳朵聽不清的低頻。會先降低同樣的分貝數留出餘裕，不會失真。";
+"loudness.now" = "依目前音量補了 %@ dB 低頻";
+"loudness.none" = "目前夠大聲，不需要補";
 "action.visualizer" = "視覺化";
 "settings.live" = "即時頻譜";
 "settings.spectrum" = "在選單最上方顯示頻譜";

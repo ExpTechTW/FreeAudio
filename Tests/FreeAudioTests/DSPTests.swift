@@ -387,7 +387,7 @@ private func renderer(
         #expect(decoded == changed)
         changed.correction?.enabled = false
         #expect(!changed.needsProcessing)
-        #expect(device.crossfeed == .off)
+        #expect(device.crossfeed == .off && !device.compensatesLoudness)
         changed.crossfeed = .janMeier
         #expect(changed.needsProcessing && changed.stage.crossfeed == .janMeier)
         let feeding = try JSONDecoder().decode(DeviceAudioSettings.self, from: JSONEncoder().encode(changed))
@@ -472,6 +472,22 @@ private func renderer(
         correction.enabled = false
         control.update(StageSetup(correction: correction))
         #expect(abs(decibels(response(control, frequency: 1_000).left)) < 0.01)
+    }
+
+    /// Table 1 of Fierro, Rämö and Välimäki's paper, whose gains are 0.485 dB above ours for their best fit.
+    @Test(arguments: [(70.0, 1.0058, -0.9818, -0.9876), (60, 1.0117, -0.9791, -0.9908), (50, 1.0186, -0.9746, -0.9932), (40, 1.0271, -0.9678, -0.9949)])
+    func bassShelfMatchesThePaper(level: Double, b0: Double, b1: Double, a1: Double) {
+        let shelf = Biquad.bassShelf(gain: 0.524 * (80 - level) + 0.485, cutoff: LoudnessCompensation.cutoff, sampleRate: 44_100)
+        #expect(abs(shelf.b0 - b0) < 6e-4 && abs(shelf.b1 - b1) < 6e-4 && abs(shelf.a1 - a1) < 6e-4, "\(shelf)")
+    }
+
+    @Test func lowVolumeGetsMoreBassButNoMoreLevel() {
+        #expect(LoudnessCompensation.gain(at: 85) == 0 && abs(LoudnessCompensation.gain(at: 70) - 5.24) < 1e-9)
+        #expect(LoudnessCompensation.gain(at: 20) == LoudnessCompensation.maximum)
+        let control = StageControl()
+        control.update(StageSetup(loudness: 6))
+        let bass = decibels(response(control, frequency: 20).left), treble = decibels(response(control, frequency: 4_000).left)
+        #expect(bass < 0 && bass > -0.5 && abs(treble + 6) < 0.1, "\(bass) \(treble)")
     }
 
     /// What bs2b itself gives for a click on the left, at 44.1 kHz: samples 0, 1, 8 and 32 of both ears.

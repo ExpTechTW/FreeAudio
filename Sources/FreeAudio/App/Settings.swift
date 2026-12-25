@@ -176,11 +176,13 @@ struct DeviceAudioSettings: Codable, Equatable, Sendable {
     var delay = 0.0
     var correction: HeadphoneCorrection?
     var crossfeed = Crossfeed.off
+    /// Adds bass at low volume (`LoudnessCompensation`).
+    var compensatesLoudness = false
 
     var gain: Double { muted ? 0 : volume }
     var needsProcessing: Bool {
         balance != 0 || eq.isActive || gain != 1 || channels != .stereo || leveling || delay > 0 || correction?.isActive == true
-            || crossfeed != .off
+            || crossfeed != .off || compensatesLoudness
     }
     /// Whether the device's own audio should stay silent even before FreeAudio's rendering of it starts: a level or a
     /// delay mustn't let it through at full volume or early. An equalizer alone lets it through until then.
@@ -208,6 +210,7 @@ struct DeviceAudioSettings: Codable, Equatable, Sendable {
         try container.update(&delay, .delay)
         correction = try container.decodeIfPresent(HeadphoneCorrection.self, forKey: .correction)
         try container.update(&crossfeed, .crossfeed)
+        try container.update(&compensatesLoudness, .compensatesLoudness)
     }
 }
 

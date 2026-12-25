@@ -306,6 +306,7 @@ extension DeviceAudioSettings {
         if eq.isActive { parts.append(LF("summary.eq", eq.preset.title)) }
         if let correction, correction.isActive { parts.append(correction.name) }
         if crossfeed != .off { parts.append(L("crossfeed.title")) }
+        if compensatesLoudness { parts.append(L("loudness.title")) }
         if leveling { parts.append(L("leveling.title")) }
         if channels != .stereo { parts.append(channels.title) }
         if balance != 0 { parts.append(balanceSummary(balance)) }

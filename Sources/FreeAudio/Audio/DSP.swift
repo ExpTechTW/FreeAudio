@@ -38,6 +38,21 @@ enum Crossfeed: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// How much bass is missing at low volume. The ear loses low notes faster than the rest as sound gets quieter, which a
+/// first-order shelf at 122 Hz makes up for within a decibel: Fierro, Rämö and Välimäki, "Adaptive Loudness
+/// Compensation in Music Listening" (SMC 2019), after ISO 226.
+enum LoudnessCompensation {
+    /// The level music is mixed at, in dB SPL; at and above it nothing is missing.
+    static let reference = 80.0
+    static let cutoff = 122.0
+    /// The most it adds, in dB: small speakers and converters have only so much to give.
+    static let maximum = 12.0
+
+    /// The shelf's gain in dB when music plays at `level` dB SPL. ISO 226's contours at 20 Hz move 0.524 dB closer for
+    /// every dB at 1 kHz, nearly evenly from 40 to 80 phon.
+    static func gain(at level: Double) -> Double { ((reference - level) * 0.524).clamped(to: 0...maximum) }
+}
+
 /// Filter shapes from the Audio EQ Cookbook, the ones AutoEq and Equalizer APO profiles use.
 enum FilterKind: Int, Codable, CaseIterable, Sendable {
     case peak, lowShelf, highShelf, lowPass, highPass
@@ -96,6 +111,8 @@ struct StageSetup: Equatable, Sendable {
     var channels = ChannelMode.stereo
     var leveling = false
     var crossfeed = Crossfeed.off
+    /// The bass shelf that makes up for a low volume, in dB.
+    var loudness = 0.0
     /// Seconds, up to `DelayLine.maximum`; only a device's stage has one.
     var delay = 0.0
 }
@@ -107,6 +124,7 @@ struct StageParameters: Sendable {
     var channels = ChannelMode.stereo
     var leveling = false
     var crossfeed = Crossfeed.off
+    var loudness = 0.0
     var delay: Float = 0
     var filters = FilterSet()
     var filtersBoost = false
@@ -137,6 +155,8 @@ final class StageControl: Sendable {
             }
             preamp += correction.preamp
         }
+        // Room for the bass, so it never runs into the limiter: the rest is turned down instead.
+        preamp -= setup.loudness
         let scale = Float(pow(10, preamp / 20))
         let bank = filters, boosts = filters.boosts()
         parameters.withLock {
@@ -146,6 +166,7 @@ final class StageControl: Sendable {
             $0.channels = setup.channels
             $0.leveling = setup.leveling
             $0.crossfeed = setup.crossfeed
+            $0.loudness = setup.loudness
             $0.delay = Float(setup.delay.clamped(to: 0...DelayLine.maximum))
             if $0.filters != bank {
                 $0.filters = bank
@@ -266,6 +287,15 @@ struct Biquad {
         func settled(_ value: Double) -> Double { value.isFinite && abs(value) > 1e-18 ? value : 0 }
         z1 = SIMD2(settled(z1.x), settled(z1.y))
         z2 = SIMD2(settled(z2.x), settled(z2.y))
+    }
+}
+
+extension Biquad {
+    /// The paper's first-order low shelf, `gain` dB below `cutoff`.
+    static func bassShelf(gain: Double, cutoff: Double, sampleRate: Double) -> Biquad {
+        let root = pow(10, gain / 40), omega = tan(.pi * cutoff / sampleRate)
+        return Biquad(b: ((root * root * omega + root) / (omega + root), (root * root * omega - root) / (omega + root), 0),
+                      a: ((omega - root) / (omega + root), 0))
     }
 }
 
@@ -407,6 +437,7 @@ final class StageProcessor {
     private var activeCount = 0
     private var leveler: Leveler
     private var crossing: (kind: Crossfeed, filter: CrossfeedFilter)?
+    private var shelf: (gain: Double, section: Biquad)?
 
     init(control: StageControl, sampleRate: Double) {
         self.control = control
@@ -445,12 +476,26 @@ final class StageProcessor {
             vDSP_vswap(left, 1, right, 1, vDSP_Length(frames))
         }
         if activeCount > 0 { filter(left, right, frames: frames, sections, active, count: activeCount) }
+        if parameters.loudness > 0 { raiseBass(left, right, frames: frames) } else { shelf = nil }
         if parameters.crossfeed != .off { crossfeed(left, right, frames: frames) } else { crossing = nil }
         if parameters.leveling || !leveler.isIdle { leveler.process(left, right, frames: frames, on: parameters.leveling) }
         applyGain(left, frames: frames, from: gainLeft, to: parameters.gainLeft)
         applyGain(right, frames: frames, from: gainRight, to: parameters.gainRight)
         gainLeft = parameters.gainLeft
         gainRight = parameters.gainRight
+    }
+
+    private func raiseBass(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int) {
+        var section = shelf?.section ?? Biquad()
+        if shelf?.gain != parameters.loudness {
+            section.takeCoefficients(of: .bassShelf(gain: parameters.loudness, cutoff: LoudnessCompensation.cutoff, sampleRate: sampleRate))
+        }
+        for i in 0..<frames {
+            let y = section.process(SIMD2(Double(left[i]), Double(right[i])))
+            (left[i], right[i]) = (Float(y.x), Float(y.y))
+        }
+        section.settle()
+        shelf = (parameters.loudness, section)
     }
 
     private func crossfeed(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int) {

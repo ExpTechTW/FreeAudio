@@ -362,6 +362,10 @@
 "crossfeed.natural" = "Natural";
 "crossfeed.chuMoy" = "Chu Moy";
 "crossfeed.janMeier" = "Jan Meier";
+"loudness.title" = "Low-Volume Loudness";
+"loudness.help" = "Restores the bass the ear loses at low volume. The rest is turned down as much to leave room, so nothing distorts.";
+"loudness.now" = "Adds %@ dB of bass at the current volume";
+"loudness.none" = "Loud enough now, nothing to add";
 "action.visualizer" = "Visualizer";
 "settings.live" = "Live Spectrum";
 "settings.spectrum" = "Show the spectrum at the top of the menu";

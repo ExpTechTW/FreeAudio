@@ -62,7 +62,7 @@ extension AudioController {
 
     /// The device's output level in dB at `volume`, from its own scale; FreeAudio's software level is already in
     /// what the meter hears. Worked out again only when the volume changes.
-    private func decibels(_ volume: Double, _ device: AudioDevice) -> Double {
+    func decibels(_ volume: Double, _ device: AudioDevice) -> Double {
         guard !usesSoftwareLevel(device, .output) else { return 0 }
         if let cached = volumeDecibels, cached.uid == device.uid, cached.volume == volume { return cached.decibels }
         let decibels = AudioDevices.decibels(volume, device) ?? Exposure.approximateDecibels(volume: volume)

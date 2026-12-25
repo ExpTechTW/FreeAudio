@@ -16,7 +16,9 @@ final class AudioController {
     var inputDeviceID = AudioDeviceID(kAudioObjectUnknown)
     /// Volume and mute of the default input and output, and of the extra outputs while multi-output is on,
     /// keyed like `PersistedState.deviceLevels`.
-    var levels: [String: DeviceLevelState] = [:]
+    var levels: [String: DeviceLevelState] = [:] {
+        didSet { if levels != oldValue { followLoudness() } }
+    }
     /// Running apps that played recently or have saved settings.
     var apps: [AudioApp] = []
     /// Every app that has used audio since it started, playing or not.
@@ -81,7 +83,7 @@ final class AudioController {
         if engineEnabled { planRestore() }
 
         routes.appStage = { [weak self] in self?.stage(forApp: $0) ?? StageSetup() }
-        routes.deviceStage = { [weak self] in self?.deviceSettings(for: $0).stage ?? StageSetup() }
+        routes.deviceStage = { [weak self] in self?.stage(forDevice: $0) ?? StageSetup() }
         routes.onStale = { [weak self] in self?.reconcileRoutes() }
         setUpLive()
         hearing.onMonitoringChange = { [weak self] in self?.reconcileRoutes() }

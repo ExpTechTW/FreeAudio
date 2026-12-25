@@ -190,6 +190,11 @@ struct DeviceSections: View {
                     RowLabel(title: L("crossfeed.title"), detail: L("crossfeed.help"))
                 }
             }
+            Toggle(isOn: bind(settings.compensatesLoudness) { $0.compensatesLoudness = $1 }) {
+                let bass = audio.missingBass(on: device.uid)
+                RowLabel(title: L("loudness.title"), detail: !settings.compensatesLoudness ? L("loudness.help") : bass < 0.05 ? L("loudness.none") : LF("loudness.now", signed(bass)))
+            }
+            .help(L("loudness.help"))
         }
     }
 
