@@ -90,15 +90,16 @@ else
       label="${prefix}$(letters "$n")"
     done
   fi
-  # The release this snapshot leads to: the next number after the newest release, or the year's first.
+  # The release this snapshot leads to: the next number after the newest release, or the year's first. A release can
+  # carry next year's name already (v27.1 in December 2026), and what follows it still leads past it.
   train="${year}.1"
   if [ -n "$last_tag" ]; then
     tag_year="${last_tag#v}"
     tag_year="${tag_year%%.*}"
     tag_seq="${last_tag#v*.}"
     tag_seq="${tag_seq%%.*}"
-    if [ "$tag_year" = "$year" ]; then
-      train="${year}.$((tag_seq + 1))"
+    if [ "$((10#$tag_year))" -ge "$((10#$year))" ]; then
+      train="${tag_year}.$((tag_seq + 1))"
     fi
   fi
 fi
