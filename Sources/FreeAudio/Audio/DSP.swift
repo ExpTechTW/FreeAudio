@@ -89,6 +89,8 @@ struct StageParameters: Sendable {
     var delay: Float = 0
     var filters = FilterSet()
     var filtersBoost = false
+    /// Changes with every update, so the audio thread only copies what's new.
+    var generation: UInt32 = 0
     /// Changes whenever `filters` does, so the audio thread only works out coefficients then.
     var filterGeneration: UInt32 = 0
 
@@ -115,14 +117,14 @@ final class StageControl: Sendable {
             preamp += correction.preamp
         }
         let scale = Float(pow(10, preamp / 20))
-        let delay = Float(setup.delay.clamped(to: 0...DelayLine.maximum))
         let bank = filters, boosts = filters.boosts()
         parameters.withLock {
+            $0.generation &+= 1
             $0.gainLeft = Float(setup.gainLeft) * scale
             $0.gainRight = Float(setup.gainRight) * scale
             $0.channels = setup.channels
             $0.leveling = setup.leveling
-            $0.delay = delay
+            $0.delay = Float(setup.delay.clamped(to: 0...DelayLine.maximum))
             if $0.filters != bank {
                 $0.filters = bank
                 $0.filtersBoost = boosts
@@ -132,7 +134,22 @@ final class StageControl: Sendable {
     }
 
     var current: StageParameters { parameters.withLock { $0 } }
-    func snapshot() -> StageParameters? { parameters.withLockIfAvailable { $0 } }
+
+    /// The parameters if they've changed since `generation`; `nil` also while they're being changed.
+    func changes(since generation: UInt32) -> StageParameters? {
+        parameters.withLockIfAvailable { $0.generation == generation ? nil : $0 } ?? nil
+    }
+}
+
+/// `x * k + c`, in one instruction where every processor FreeAudio runs on has it; on Intel, Swift would call a slow
+/// library function for it.
+@inline(__always)
+private func multiplyAdd(_ x: SIMD2<Double>, _ k: Double, _ c: SIMD2<Double>) -> SIMD2<Double> {
+    #if arch(arm64)
+    c.addingProduct(x, k)
+    #else
+    x * k + c
+    #endif
 }
 
 /// One second-order section (transposed direct form II) filtering both channels at once: left and right sit side
@@ -203,17 +220,18 @@ struct Biquad {
     /// |H| at `frequency`.
     func magnitude(at frequency: Double, sampleRate: Double) -> Double {
         let omega = 2 * Double.pi * frequency / sampleRate
-        let (c1, s1, c2, s2) = (cos(omega), sin(omega), cos(2 * omega), sin(2 * omega))
+        let (c1, s1) = (cos(omega), sin(omega))
+        let (c2, s2) = (2 * c1 * c1 - 1, 2 * s1 * c1)
         let numerator = (b0 + b1 * c1 + b2 * c2, b1 * s1 + b2 * s2)
         let denominator = (1 + a1 * c1 + a2 * c2, a1 * s1 + a2 * s2)
-        return ((numerator.0 * numerator.0 + numerator.1 * numerator.1) / (denominator.0 * denominator.0 + denominator.1 * denominator.1)).squareRoot()
+        return hypot(numerator.0, numerator.1) / hypot(denominator.0, denominator.1)
     }
 
     @inline(__always)
     mutating func process(_ x: SIMD2<Double>) -> SIMD2<Double> {
-        let y = b0 * x + z1
-        z1 = b1 * x - a1 * y + z2
-        z2 = b2 * x - a2 * y
+        let y = multiplyAdd(x, b0, z1)
+        z1 = multiplyAdd(y, -a1, multiplyAdd(x, b1, z2))
+        z2 = multiplyAdd(y, -a2, b2 * x)
         return y
     }
 
@@ -240,6 +258,25 @@ private func filter(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutableP
         right[i] = Float(x.y)
     }
     for j in 0..<count { sections[order[j]].settle() }
+}
+
+/// Multiplies by a gain that moves evenly from `start` to `end` over the block, so a change doesn't click.
+private func applyGain(_ samples: UnsafeMutablePointer<Float>, frames: Int, from start: Float, to end: Float) {
+    var gain = start
+    if start != end {
+        var step = (end - start) / Float(frames)
+        vDSP_vrampmul(samples, 1, &gain, &step, samples, 1, vDSP_Length(frames))
+    } else if gain != 1 {
+        vDSP_vsmul(samples, 1, &gain, samples, 1, vDSP_Length(frames))
+    }
+}
+
+/// The louder channel's peak.
+private func peak(_ left: UnsafePointer<Float>, _ right: UnsafePointer<Float>, frames: Int) -> Float {
+    var peakLeft: Float = 0, peakRight: Float = 0
+    vDSP_maxmgv(left, 1, &peakLeft, vDSP_Length(frames))
+    vDSP_maxmgv(right, 1, &peakRight, vDSP_Length(frames))
+    return max(peakLeft, peakRight)
 }
 
 /// Night mode: a compressor that turns loud passages down and brings quiet ones up, so dialogue and explosions end up
@@ -282,10 +319,8 @@ struct Leveler {
             let count = min(Self.chunk, frames - offset)
             var target: Float = 1
             if on {
-                var peakLeft: Float = 0, peakRight: Float = 0
-                vDSP_maxmgv(left + offset, 1, &peakLeft, vDSP_Length(count))
-                vDSP_maxmgv(right + offset, 1, &peakRight, vDSP_Length(count))
-                let wanted = Self.reduction(at: 20 * log10f(max(peakLeft, peakRight, 1e-6)))
+                let level = 20 * log10f(max(peak(left + offset, right + offset, frames: count), 1e-6))
+                let wanted = Self.reduction(at: level)
                 reduction = wanted > reduction ? wanted : reduction + (wanted - reduction) * release
                 target = powf(10, (Self.makeup - reduction) / 20)
             } else {
@@ -293,10 +328,8 @@ struct Leveler {
                 // Off: ease back to unity, then stop.
                 target = abs(gain - 1) < 0.001 ? 1 : gain + (1 - gain) * fade
             }
-            var start = gain, step = (target - gain) / Float(count)
-            vDSP_vrampmul(left + offset, 1, &start, &step, left + offset, 1, vDSP_Length(count))
-            start = gain
-            vDSP_vrampmul(right + offset, 1, &start, &step, right + offset, 1, vDSP_Length(count))
+            applyGain(left + offset, frames: count, from: gain, to: target)
+            applyGain(right + offset, frames: count, from: gain, to: target)
             gain = target
             offset += count
         }
@@ -308,7 +341,7 @@ final class StageProcessor {
     private let control: StageControl
     private let sampleRate: Double
     private(set) var parameters: StageParameters
-    private var generation: UInt32
+    private var filterGeneration: UInt32
     private var gainLeft: Float
     private var gainRight: Float
     /// A section per slot, so a filter keeps its state while its settings move.
@@ -322,7 +355,7 @@ final class StageProcessor {
         self.control = control
         self.sampleRate = sampleRate
         parameters = control.current
-        generation = parameters.filterGeneration &- 1
+        filterGeneration = parameters.filterGeneration &- 1
         gainLeft = parameters.gainLeft
         gainRight = parameters.gainRight
         leveler = Leveler(sampleRate: sampleRate)
@@ -339,8 +372,8 @@ final class StageProcessor {
 
     /// Pulls the latest parameters; call once per IO cycle before `process`.
     func refresh() {
-        if let latest = control.snapshot() { parameters = latest }
-        if parameters.filterGeneration != generation { updateCoefficients() }
+        if let latest = control.changes(since: parameters.generation) { parameters = latest }
+        if parameters.filterGeneration != filterGeneration { updateCoefficients() }
     }
 
     func process(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int) {
@@ -356,8 +389,8 @@ final class StageProcessor {
         }
         if activeCount > 0 { filter(left, right, frames: frames, sections, active, count: activeCount) }
         if parameters.leveling || !leveler.isIdle { leveler.process(left, right, frames: frames, on: parameters.leveling) }
-        Self.applyGain(left, frames: frames, from: gainLeft, to: parameters.gainLeft)
-        Self.applyGain(right, frames: frames, from: gainRight, to: parameters.gainRight)
+        applyGain(left, frames: frames, from: gainLeft, to: parameters.gainLeft)
+        applyGain(right, frames: frames, from: gainRight, to: parameters.gainRight)
         gainLeft = parameters.gainLeft
         gainRight = parameters.gainRight
     }
@@ -373,21 +406,18 @@ final class StageProcessor {
             count += 1
         }
         activeCount = count
-        generation = parameters.filterGeneration
+        filterGeneration = parameters.filterGeneration
     }
+}
 
-    private static func applyGain(_ samples: UnsafeMutablePointer<Float>, frames: Int, from start: Float, to end: Float) {
-        if start == end {
-            if end != 1 {
-                var gain = end
-                vDSP_vsmul(samples, 1, &gain, samples, 1, vDSP_Length(frames))
-            }
-        } else {
-            // Ramp across the block so volume changes don't click.
-            var gain = start
-            var step = (end - start) / Float(frames)
-            vDSP_vrampmul(samples, 1, &gain, &step, samples, 1, vDSP_Length(frames))
-        }
+/// Copies one channel out of, or into, interleaved audio.
+private func copy(_ source: UnsafePointer<Float>, every sourceStride: Int, to target: UnsafeMutablePointer<Float>, every targetStride: Int, count: Int) {
+    // Plain stereo, nearly always: strides the compiler knows, which it turns into vector instructions.
+    switch (sourceStride, targetStride) {
+    case (1, 1): target.update(from: source, count: count)
+    case (2, 1): for frame in 0..<count { target[frame] = source[frame * 2] }
+    case (1, 2): for frame in 0..<count { target[frame * 2] = source[frame] }
+    default: for frame in 0..<count { target[frame * targetStride] = source[frame * sourceStride] }
     }
 }
 
@@ -573,19 +603,12 @@ final class RouteRenderer: @unchecked Sendable {
         Int((Double(seconds) * sampleRate).rounded())
     }
 
-    private func deinterleave(_ source: UnsafeMutablePointer<Float>, channels: Int, frames: Int) {
-        if channels == 1 {
-            left.update(from: source, count: frames)
-            right.update(from: source, count: frames)
-            return
-        }
-        // A mixdown is plain stereo, which the pair falls back to.
+    /// A mixdown is plain stereo, which the pair falls back to; mono plays on both sides.
+    private func deinterleave(_ source: UnsafePointer<Float>, channels: Int, frames: Int) {
         let leftIndex = tapLeftChannel < channels ? tapLeftChannel : 0
-        let rightIndex = tapRightChannel < channels ? tapRightChannel : 1
-        for frame in 0..<frames {
-            left[frame] = source[frame * channels + leftIndex]
-            right[frame] = source[frame * channels + rightIndex]
-        }
+        let rightIndex = tapRightChannel < channels ? tapRightChannel : min(1, channels - 1)
+        copy(source + leftIndex, every: channels, to: left, every: 1, count: frames)
+        copy(source + rightIndex, every: channels, to: right, every: 1, count: frames)
     }
 
     /// Adds the block's A-weighted mean square over both channels, so a full-scale sine measures -3 dB.
@@ -604,15 +627,11 @@ final class RouteRenderer: @unchecked Sendable {
 
     /// Block peak limiter (fast attack, slow release) with a soft clipper for what the attack ramp lets through.
     private func limit(frames: Int, boosting: Bool) {
-        var peakLeft: Float = 0, peakRight: Float = 0
-        vDSP_maxmgv(left, 1, &peakLeft, vDSP_Length(frames))
-        vDSP_maxmgv(right, 1, &peakRight, vDSP_Length(frames))
-        let peak = max(peakLeft, peakRight)
-        // vDSP's max doesn't reliably propagate NaN; a sum does.
+        // A sum is only finite when every sample is; vDSP's max doesn't reliably propagate NaN.
         var sumLeft: Float = 0, sumRight: Float = 0
         vDSP_sve(left, 1, &sumLeft, vDSP_Length(frames))
         vDSP_sve(right, 1, &sumRight, vDSP_Length(frames))
-        guard peak.isFinite, (sumLeft + sumRight).isFinite else {
+        guard (sumLeft + sumRight).isFinite else {
             // A broken source must never reach the speakers.
             left.update(repeating: 0, count: frames)
             right.update(repeating: 0, count: frames)
@@ -621,25 +640,22 @@ final class RouteRenderer: @unchecked Sendable {
         // Without boost the source passes through untouched, as it would without FreeAudio.
         guard boosting || limiterGain < 1 else { return }
 
-        let ceiling: Float = 0.98
-        let target: Float = peak > ceiling ? ceiling / peak : 1
-        let next = target < limiterGain
-            ? target
-            : limiterGain + (target - limiterGain) * (1 - expf(-Float(frames) / (0.25 * Float(sampleRate))))
-        if limiterGain != 1 || next != 1 {
-            var gain = limiterGain
-            var step = (next - limiterGain) / Float(frames)
-            vDSP_vrampmul(left, 1, &gain, &step, left, 1, vDSP_Length(frames))
-            gain = limiterGain
-            vDSP_vrampmul(right, 1, &gain, &step, right, 1, vDSP_Length(frames))
+        let loudest = peak(left, right, frames: frames)
+        let target = min(Self.ceiling / loudest, 1)
+        var next = target
+        if target > limiterGain {
+            next = limiterGain + (target - limiterGain) * (1 - expf(-Float(frames) / (0.25 * Float(sampleRate))))
         }
-        if peak * max(limiterGain, next) > Self.knee {
+        applyGain(left, frames: frames, from: limiterGain, to: next)
+        applyGain(right, frames: frames, from: limiterGain, to: next)
+        if loudest * max(limiterGain, next) > Self.knee {
             Self.softClip(left, frames: frames)
             Self.softClip(right, frames: frames)
         }
         limiterGain = next > 0.9999 ? 1 : next
     }
 
+    private static let ceiling: Float = 0.98
     private static let knee: Float = 0.9
 
     /// Maps everything above the knee smoothly into (knee, 1).
@@ -653,32 +669,28 @@ final class RouteRenderer: @unchecked Sendable {
         }
     }
 
+    /// Puts the pair on the device's stereo channels, both on one channel of a mono device, and silence on the rest.
     private func write(_ outputs: UnsafeMutableAudioBufferListPointer, offset: Int, frames: Int) {
-        var totalChannels = 0
-        for buffer in outputs { totalChannels += Int(buffer.mNumberChannels) }
-        let mono = totalChannels == 1 || leftChannel == rightChannel
-        let leftIndex = leftChannel < totalChannels ? leftChannel : 0
-        let rightIndex = rightChannel < totalChannels ? rightChannel : min(1, totalChannels - 1)
+        let total = outputs.reduce(0) { $0 + Int($1.mNumberChannels) }
+        let leftIndex = leftChannel < total ? leftChannel : 0
+        let rightIndex = rightChannel < total ? rightChannel : min(1, total - 1)
 
         var base = 0
         for buffer in outputs {
             let channels = Int(buffer.mNumberChannels)
             defer { base += channels }
             guard channels > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-            let capacity = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / channels
-            let count = min(frames, capacity - offset)
+            let count = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / channels - offset)
             guard count > 0 else { continue }
             for channel in 0..<channels {
                 let target = data + offset * channels + channel
-                let index = base + channel
-                if mono && index == leftIndex {
-                    for frame in 0..<count { target[frame * channels] = (left[frame] + right[frame]) * 0.5 }
-                } else if !mono && index == leftIndex {
-                    for frame in 0..<count { target[frame * channels] = left[frame] }
-                } else if !mono && index == rightIndex {
-                    for frame in 0..<count { target[frame * channels] = right[frame] }
-                } else {
-                    for frame in 0..<count { target[frame * channels] = 0 }
+                switch base + channel {
+                case leftIndex where leftIndex == rightIndex:
+                    var half: Float = 0.5
+                    vDSP_vasm(left, 1, right, 1, &half, target, channels, vDSP_Length(count))
+                case leftIndex: copy(left, every: 1, to: target, every: channels, count: count)
+                case rightIndex: copy(right, every: 1, to: target, every: channels, count: count)
+                default: vDSP_vclr(target, channels, vDSP_Length(count))
                 }
             }
         }
