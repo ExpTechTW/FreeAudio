@@ -198,8 +198,6 @@
 "leveling.help" = "Turns loud passages down and quiet ones up, so dialogue is clear without loud surprises";
 "delay.title" = "Delay";
 "delay.help" = "Plays this device a little later, to line it up with slower devices such as Bluetooth speakers";
-"correction.title" = "Headphone Correction";
-"correction.none" = "None";
 "correction.import_file" = "Import from File…";
 "correction.paste" = "Paste from Clipboard";
 "correction.remove" = "Remove";
@@ -340,6 +338,24 @@
 "osd.mic_locked" = "Microphone Locked";
 "hearing.curve" = "Through the day";
 
+"detail.hifi" = "Hi-Fi";
+"peq.title" = "Parametric Equalizer";
+"peq.hint" = "Draw your own curve or import an AutoEq headphone correction";
+"peq.own" = "Custom Curve";
+"peq.curve" = "Equalizer curve";
+"peq.kind" = "Type";
+"peq.add" = "Add Filter";
+"peq.remove" = "Remove filter %d";
+"peq.transfer" = "Import / Export";
+"peq.copy" = "Copy as Text";
+"peq.auto" = "Auto";
+"peq.auto_help" = "Lowers the level by the curve's highest point, just enough not to clip";
+"peq.may_clip" = "The curve reaches +%@ dB, so loud music may clip. Press Auto to leave room.";
+"filter.peak" = "Peak";
+"filter.low_shelf" = "Low Shelf";
+"filter.high_shelf" = "High Shelf";
+"filter.low_pass" = "Low Pass";
+"filter.high_pass" = "High Pass";
 "action.visualizer" = "Visualizer";
 "settings.live" = "Live Spectrum";
 "settings.spectrum" = "Show the spectrum at the top of the menu";

@@ -33,6 +33,37 @@ import Testing
         #expect(try #require(HeadphoneCorrection.parse(text, name: "x")).filters.count == FilterSet.correctionCapacity)
     }
 
+    @Test func copiedTextReadsBackTheSame() throws {
+        let filters = [
+            Filter(kind: .lowShelf, frequency: 105, gain: 6.5, q: 0.7), Filter(kind: .peak, frequency: 1_234.5, gain: -3.1, q: 1.41),
+            Filter(kind: .highShelf, frequency: 10_000, gain: -4, q: 0.7), Filter(kind: .lowPass, frequency: 18_000, q: 0.707), Filter(kind: .highPass, frequency: 20, q: 1),
+        ]
+        let profile = HeadphoneCorrection(name: "x", preamp: -6.2, filters: filters)
+        #expect(HeadphoneCorrection.parse(profile.text, name: "x") == profile, "\(profile.text)")
+    }
+
+    @Test func curveAddsUpItsFilters() {
+        var profile = HeadphoneCorrection(name: "x", preamp: -2, filters: [
+            Filter(kind: .peak, frequency: 1_000, gain: 6, q: 1), Filter(kind: .peak, frequency: 1_000, gain: 3, q: 1),
+        ])
+        // The preamp isn't part of the curve.
+        #expect(abs(profile.gain(at: 1_000) - 9) < 0.01 && abs(profile.peak - 9) < 0.02 && abs(profile.gain(at: 30)) < 0.1)
+        #expect(profile.reach == 15)
+        profile.filters[0].gain = -18
+        #expect(profile.reach == 20)
+        #expect(HeadphoneCorrection(name: "x", preamp: 0, filters: []).peak == 0)
+    }
+
+    @Test func anEmptyCurveChangesNothing() {
+        var settings = DeviceAudioSettings()
+        settings.correction = HeadphoneCorrection(name: "x", preamp: 0, filters: [])
+        #expect(!settings.needsProcessing && settings.processing.isEmpty)
+        settings.correction?.preamp = -3
+        #expect(settings.needsProcessing)
+        settings.correction?.enabled = false
+        #expect(!settings.needsProcessing)
+    }
+
     @Test func namesNotesAndFrequencies() {
         #expect(Pitch.name(of: 440) == "A4" && Pitch.name(of: 261.63) == "C4" && Pitch.name(of: 27.5) == "A0" && Pitch.name(of: 20) == "D♯0")
         #expect(hertz(440) == "440 Hz" && hertz(1_250) == "1.25 kHz" && hertz(12_345) == "12.3 kHz" && signed(-3.14) == "−3.1")

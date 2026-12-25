@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// What the panel shows: the overview, or everything about one app or output device.
+/// What the panel shows: the overview, everything about one app or output device, or a device's parametric equalizer.
 private enum TrayPage: Hashable {
     case overview
     case app(String)
     case device(String)
+    case equalizer(String)
 }
 
 struct TrayView: View {
@@ -46,7 +47,9 @@ private struct PageContent: View {
             if case .app(let id) = page, let app = audio.apps.first(where: { $0.id == id }) {
                 AppPage(app: app, back: back).transition(.push(from: .trailing))
             } else if case .device(let uid) = page, let device = audio.outputDevices.first(where: { $0.uid == uid }) {
-                DevicePage(device: device, back: back).transition(.push(from: .trailing))
+                DevicePage(device: device, openEqualizer: { open(.equalizer(uid)) }, back: back).transition(.push(from: .trailing))
+            } else if case .equalizer(let uid) = page, let device = audio.outputDevices.first(where: { $0.uid == uid }) {
+                EqualizerPage(device: device) { open(.device(uid)) }.transition(.push(from: .trailing))
             } else {
                 Overview(open: open).transition(.push(from: .leading))
             }
@@ -557,6 +560,7 @@ private struct AppPage: View {
 private struct DevicePage: View {
     @Environment(AudioController.self) private var audio
     let device: AudioDevice
+    let openEqualizer: () -> Void
     let back: () -> Void
 
     var body: some View {
@@ -565,8 +569,26 @@ private struct DevicePage: View {
                 title: device.name, detail: L("device.processing_hint"), canReset: !audio.deviceSettings(for: device.uid).isDefault,
                 resetHelp: L("detail.reset_device"), reset: { audio.resetDeviceSettings(uid: device.uid) }, back: back
             ) { DeviceIcon(symbol: device.symbol, use: .chosen) }
-            PanelForm { DeviceSections(device: device) }
+            PanelForm { DeviceSections(device: device, openEqualizer: openEqualizer) }
         }
+    }
+}
+
+private struct EqualizerPage: View {
+    @Environment(AudioController.self) private var audio
+    let device: AudioDevice
+    let back: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageTitle(
+                title: L("peq.title"), detail: device.name, canReset: audio.deviceSettings(for: device.uid).correction != nil,
+                resetHelp: L("correction.remove"), reset: { audio.updateDeviceSettings(for: device) { $0.correction = nil } }, back: back
+            ) { DeviceIcon(symbol: "slider.horizontal.3", use: .chosen) }
+            PanelForm { ParametricEqualizer(device: device) }
+        }
+        // The first number would take the keyboard, and Escape with it.
+        .task { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
 }
 
@@ -576,13 +598,16 @@ struct TrayPagePreview: View {
     @Environment(AudioController.self) private var audio
     var appID: String?
     var deviceUID: String?
+    var equalizerUID: String?
 
     var body: some View {
         Group {
             if let app = audio.apps.first(where: { $0.id == appID }) {
                 AppPage(app: app) {}
             } else if let device = audio.outputDevices.first(where: { $0.uid == deviceUID }) {
-                DevicePage(device: device) {}
+                DevicePage(device: device, openEqualizer: {}) {}
+            } else if let device = audio.outputDevices.first(where: { $0.uid == equalizerUID }) {
+                EqualizerPage(device: device) {}
             }
         }
         .frame(width: Metrics.panelWidth)

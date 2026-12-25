@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Shows a form's sections in the menu bar panel: plain rows with a line between sections. Settings shows the same
 /// sections in a `Form`.
@@ -149,6 +148,7 @@ private struct SilentOutputNotice: View {
 struct DeviceSections: View {
     @Environment(AudioController.self) private var audio
     let device: AudioDevice
+    let openEqualizer: () -> Void
 
     var body: some View {
         let settings = audio.deviceSettings(for: device.uid)
@@ -174,7 +174,10 @@ struct DeviceSections: View {
 
         Section {
             EqualizerPanel(settings: settings.eq) { eq in change { $0.eq = eq } }
-            CorrectionRow(correction: settings.correction) { correction in change { $0.correction = correction } }
+        }
+
+        Section(L("detail.hifi")) {
+            ParametricEqualizerRow(correction: settings.correction, onChange: { correction in change { $0.correction = correction } }, open: openEqualizer)
         }
     }
 
@@ -228,56 +231,5 @@ private struct LevelingRow: View {
 
     var body: some View {
         Toggle(L("leveling.title"), isOn: $isOn).help(L("leveling.help"))
-    }
-}
-
-/// Headphone correction from an AutoEq profile.
-private struct CorrectionRow: View {
-    let correction: HeadphoneCorrection?
-    let onChange: (HeadphoneCorrection?) -> Void
-    @State private var failed = false
-
-    var body: some View {
-        LabeledContent(L("correction.title")) {
-            Menu(correction?.name ?? L("correction.none")) {
-                Button(L("correction.import_file"), action: importFile)
-                Button(L("correction.paste")) {
-                    use(NSPasteboard.general.string(forType: .string), name: L("correction.pasted"))
-                }
-                if correction != nil {
-                    Divider()
-                    Button(L("correction.remove"), role: .destructive) { onChange(nil) }
-                }
-            }
-            .menuStyle(.button)
-            .fixedSize()
-            if var correction {
-                Toggle(L("correction.title"), isOn: Binding(get: { correction.enabled }, set: { correction.enabled = $0; onChange(correction) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-            }
-        }
-        Text(failed ? L("correction.invalid") : correction.map { LF("correction.filters", $0.filters.count) } ?? L("correction.help"))
-            .font(.caption)
-            .foregroundStyle(failed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func importFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.plainText]
-        NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        // "Sennheiser HD 600 ParametricEQ.txt" is the Sennheiser HD 600.
-        let name = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "ParametricEQ", with: "")
-            .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
-        use(try? String(contentsOf: url, encoding: .utf8), name: name)
-    }
-
-    private func use(_ text: String?, name: String) {
-        let profile = text.flatMap { HeadphoneCorrection.parse($0, name: name.isEmpty ? L("correction.title") : name) }
-        failed = profile == nil
-        if let profile { onChange(profile) }
     }
 }

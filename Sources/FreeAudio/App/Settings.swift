@@ -178,7 +178,7 @@ struct DeviceAudioSettings: Codable, Equatable, Sendable {
 
     var gain: Double { muted ? 0 : volume }
     var needsProcessing: Bool {
-        balance != 0 || eq.isActive || gain != 1 || channels != .stereo || leveling || delay > 0 || correction?.enabled == true
+        balance != 0 || eq.isActive || gain != 1 || channels != .stereo || leveling || delay > 0 || correction?.isActive == true
     }
     /// Whether the device's own audio should stay silent even before FreeAudio's rendering of it starts: a level or a
     /// delay mustn't let it through at full volume or early. An equalizer alone lets it through until then.

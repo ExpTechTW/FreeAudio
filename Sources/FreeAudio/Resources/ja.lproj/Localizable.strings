@@ -198,8 +198,6 @@
 "leveling.help" = "大きな音を抑えて小さな音を持ち上げ、小さな音量でもせりふを聞き取りやすくします";
 "delay.title" = "遅延";
 "delay.help" = "このデバイスの再生を遅らせて、Bluetooth スピーカーなど遅いデバイスとそろえます";
-"correction.title" = "ヘッドフォン補正";
-"correction.none" = "なし";
 "correction.import_file" = "ファイルから読み込む…";
 "correction.paste" = "クリップボードからペースト";
 "correction.remove" = "削除";
@@ -340,6 +338,24 @@
 "osd.mic_locked" = "マイクはロック中です";
 "hearing.curve" = "一日の音量";
 
+"detail.hifi" = "高音質";
+"peq.title" = "パラメトリックイコライザ";
+"peq.hint" = "曲線を自分で描くか、AutoEq のヘッドフォン補正を読み込みます";
+"peq.own" = "カスタムカーブ";
+"peq.curve" = "イコライザのカーブ";
+"peq.kind" = "種類";
+"peq.add" = "フィルタを追加";
+"peq.remove" = "フィルタ %d を削除";
+"peq.transfer" = "読み込み／書き出し";
+"peq.copy" = "テキストとしてコピー";
+"peq.auto" = "自動";
+"peq.auto_help" = "カーブの最も高い点に合わせて、クリップしないところまで音量を下げます";
+"peq.may_clip" = "カーブが +%@ dB に達するため、大きな音はクリップすることがあります。「自動」で余裕を作れます。";
+"filter.peak" = "ピーク";
+"filter.low_shelf" = "ローシェルフ";
+"filter.high_shelf" = "ハイシェルフ";
+"filter.low_pass" = "ローパス";
+"filter.high_pass" = "ハイパス";
 "action.visualizer" = "ビジュアライザ";
 "settings.live" = "ライブスペクトラム";
 "settings.spectrum" = "メニューの一番上にスペクトラムを表示";

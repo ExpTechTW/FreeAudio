@@ -22,8 +22,10 @@ enum ChannelMode: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 /// Filter shapes from the Audio EQ Cookbook, the ones AutoEq and Equalizer APO profiles use.
-enum FilterKind: Int, Codable, Sendable {
+enum FilterKind: Int, Codable, CaseIterable, Sendable {
     case peak, lowShelf, highShelf, lowPass, highPass
+    /// The pass filters only cut.
+    var hasGain: Bool { self != .lowPass && self != .highPass }
 }
 
 struct Filter: Codable, Equatable, Sendable {
@@ -63,7 +65,7 @@ struct FilterSet: Equatable, Sendable {
     func boosts() -> Bool {
         (0..<Self.capacity).contains { slot in
             guard let filter = self[slot] else { return false }
-            return filter.kind != .lowPass && filter.kind != .highPass && filter.gain > 0
+            return filter.kind.hasGain && filter.gain > 0
         }
     }
 }

@@ -299,15 +299,17 @@ struct AppLevelControl: View {
 
 extension DeviceAudioSettings {
     /// What FreeAudio does to the device's sound, in a few words; `nil` when nothing.
-    var summary: String? {
+    var summary: String? { processing.isEmpty ? nil : processing.joined(separator: " · ") }
+
+    var processing: [String] {
         var parts: [String] = []
         if eq.isActive { parts.append(LF("summary.eq", eq.preset.title)) }
-        if let correction, correction.enabled { parts.append(correction.name) }
+        if let correction, correction.isActive { parts.append(correction.name) }
         if leveling { parts.append(L("leveling.title")) }
         if channels != .stereo { parts.append(channels.title) }
         if balance != 0 { parts.append(balanceSummary(balance)) }
         if delay > 0 { parts.append(LF("summary.delay", "\(Int((delay * 1_000).rounded())) ms")) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts
     }
 }
 
