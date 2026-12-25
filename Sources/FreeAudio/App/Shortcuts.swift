@@ -147,16 +147,17 @@ enum ShortcutRecording: Equatable {
 /// Accessibility permission; a combo something else has already taken can't be registered and is listed in
 /// `unavailable`.
 @MainActor
-final class Shortcuts: ObservableObject {
-    @Published private(set) var settings: ShortcutSettings
-    @Published private(set) var unavailable: Set<ShortcutAction> = []
-    var perform: (ShortcutAction) -> Void = { _ in }
+@Observable
+final class Shortcuts {
+    private(set) var settings: ShortcutSettings
+    private(set) var unavailable: Set<ShortcutAction> = []
+    @ObservationIgnored var perform: (ShortcutAction) -> Void = { _ in }
 
     private static let signature: OSType = 0x4652_4155 // 'FRAU'
     private let registers: Bool
-    private var hotKeys: [EventHotKeyRef] = []
-    private var handler: EventHandlerRef?
-    private var paused = false
+    @ObservationIgnored private var hotKeys: [EventHotKeyRef] = []
+    @ObservationIgnored private var handler: EventHandlerRef?
+    @ObservationIgnored private var paused = false
 
     /// Previews and tests don't register anything.
     init(registers: Bool) {

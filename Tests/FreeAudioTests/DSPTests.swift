@@ -468,6 +468,7 @@ private func renderer(
         control.update(StageSetup(correction: correction))
         #expect(abs(decibels(response(control, frequency: 1_000).left)) < 0.01)
     }
+
 }
 
 @Suite struct StageEffectTests {

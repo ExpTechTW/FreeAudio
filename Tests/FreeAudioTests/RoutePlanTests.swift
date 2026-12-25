@@ -158,7 +158,7 @@ import Testing
         settings.volume = 0.5
         state.apps["music"] = settings
         let spec = meter(state, apps: [RoutePlan.App(id: "music", processes: [20, 21], playsOn: [], outputMissing: false)])
-        #expect(spec?.processes == [20, 21] && spec?.mute == .unmuted && spec?.tapDeviceUID == speakers)
+        #expect(spec?.processes == [20, 21] && spec?.mute == .unmuted && spec?.key.tapDeviceUID == speakers)
     }
 
     @Test func measuresOnlyFreeAudioWhenItRendersTheWholeDevice() {
@@ -180,5 +180,27 @@ import Testing
         }
         #expect(!description(ownOnly: true).isExclusive && description(ownOnly: true).processes == [7])
         #expect(description(ownOnly: false).isExclusive && description(ownOnly: false).muteBehavior == .unmuted)
+    }
+}
+
+@Suite struct AppRoutingTests {
+    /// Moving a slider must not plan every route again; only what changes where the app plays or whether it's processed does.
+    @Test func onlyWhatDecidesTheRoutesChangesThem() {
+        var settings = AppAudioSettings()
+        settings.volume = 0.5
+        let routing = settings.routing
+        settings.volume = 0.6
+        settings.balance = 0.2
+        settings.eq.apply(.rock)
+        #expect(settings.routing == routing)
+        // Extra outputs count only while multi-output is on.
+        settings.extraOutputUIDs = ["tv"]
+        #expect(settings.routing == routing)
+        settings.multiOutput = true
+        #expect(settings.routing != routing)
+        settings.multiOutput = false
+        settings.outputUID = "tv"
+        #expect(settings.routing != routing)
+        #expect(AppAudioSettings().routing != routing)
     }
 }

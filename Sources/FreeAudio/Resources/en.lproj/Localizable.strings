@@ -17,7 +17,7 @@
 "device.input_not_found" = "No input device detected";
 "device.follow_system" = "System Default";
 "device.unavailable" = "%@ (not connected)";
-"device.processing_hint" = "Applies to everything playing on this device";
+"device.processing_hint" = "Applies to everything it plays";
 
 "mic.on" = "Microphone available";
 "mic.muted" = "Microphone muted";
@@ -33,13 +33,12 @@
 "guard.unknown_device" = "Chosen Device";
 "guard.switch_back" = "Switch Back to “%@”";
 "guard.locked_title" = "“%@” Is Locked";
-"guard.locked_output" = "The system switched the output to this device. FreeAudio went along but keeps it muted, so nothing plays; your choice is “%@”.";
-"guard.locked_input" = "The system switched the microphone to this device. FreeAudio went along but keeps it muted, so nothing is heard; your choice is “%@”.";
+"guard.locked_output" = "The system switched to this device, so FreeAudio muted it. Your choice is “%@”.";
+"guard.locked_input" = "The system switched to this microphone, so FreeAudio muted it. Your choice is “%@”.";
 "guard.unlock" = "Unlock and Use";
 "guard.unlock_use" = "Unlock and Use “%@”";
 "guard.ok" = "OK";
 "guard.app_missing" = "“%@” isn’t connected, so this app’s sound is off";
-
 
 "tray.app_volume" = "Per-App Volume";
 "tray.no_playing_apps" = "No apps are playing audio";
@@ -51,7 +50,7 @@
 
 "balance.left" = "L";
 "balance.right" = "R";
-"balance.help" = "Left/right balance";
+"balance.help" = "Balance";
 
 "eq.title" = "Equalizer";
 "eq.preset" = "Preset";
@@ -91,7 +90,6 @@
 "permission.status_not_determined" = "Not Allowed Yet";
 "permission.status_unknown" = "Unknown";
 
-"app.tagline" = "Volume, output and EQ for every app";
 "settings.launch_at_login" = "Open at Login";
 "settings.login_needs_approval" = "Allow FreeAudio in System Settings > General > Login Items.";
 "settings.remember_sound" = "Restore Sound Settings After Restart";
@@ -161,15 +159,10 @@
 "a11y.device_processing" = "Sound processing for %@";
 
 "settings.page.general" = "General";
-"settings.page.general_subtitle" = "Language, opening at login, devices and permission.";
 "settings.page.statistics" = "Statistics";
-"settings.page.statistics_subtitle" = "When you listened, for how long, and on which devices and apps.";
 "settings.page.hearing" = "Hearing";
-"settings.page.hearing_subtitle" = "How loud it is at your ears and how much of a day’s safe listening you’ve used.";
 "settings.page.updates" = "Updates";
-"settings.page.updates_subtitle" = "New versions from GitHub, notarized by Apple.";
 "settings.page.about" = "About";
-"settings.page.about_subtitle" = "Version, source code and license.";
 "about.links" = "Links";
 "about.github" = "View Source on GitHub";
 "about.changelog" = "Changelog";
@@ -183,7 +176,6 @@
 "stats.devices" = "Devices";
 "stats.tracking" = "Keep a Usage History";
 "stats.tracking_hint" = "Records, minute by minute, how long each device and app played or recorded, its volume and mute, and the devices apps used. It stays on this Mac, for 365 days.";
-"stats.no_usage" = "Nothing was in use this day.";
 "stats.export" = "Export CSV";
 "stats.reset" = "Clear Statistics…";
 "stats.reset_confirm" = "Clear all statistics?";
@@ -221,17 +213,13 @@
 "action.turn_on" = "Turn On";
 "app.playing" = "Playing";
 "app.not_playing" = "Not playing";
-"detail.volume" = "Volume";
 "detail.sound" = "Sound";
 "detail.also_play_on" = "Also Play On";
 "detail.reset_device" = "Reset Settings for This Device";
 "summary.delay" = "Delay %@";
 "settings.page.devices" = "Devices";
-"settings.page.devices_subtitle" = "How FreeAudio handles switching devices and devices you connect.";
 "settings.page.apps" = "Apps";
-"settings.page.apps_subtitle" = "Per-app sound, and the app settings FreeAudio remembers.";
 "settings.page.shortcuts" = "Shortcuts";
-"settings.page.shortcuts_subtitle" = "Control your microphone from the keyboard, in any app.";
 "settings.startup" = "Startup";
 "settings.launch_at_login_hint" = "Opens FreeAudio when you log in.";
 "settings.switching" = "Switching Devices";
@@ -256,7 +244,6 @@
 "app.hide" = "Hide in Menu Bar";
 "app.hide_hint" = "It won’t appear in the menu bar panel. Its sound settings still apply, and you adjust them in Settings › Apps.";
 "app.not_running" = "Not running";
-"settings.apps" = "Apps";
 "settings.apps_hint" = "Choose an app to adjust its volume, output device and sound.";
 "settings.no_apps" = "No app has used audio yet.";
 "settings.hidden_apps" = "Hidden in the Menu Bar";
@@ -264,14 +251,11 @@
 "settings.no_hidden_apps" = "No hidden apps. Hide one in its settings, or by Control-clicking it in the menu bar panel.";
 "stats.by_hour" = "By Hour";
 "stats.hour_readout" = "%1$@ · output %2$@ · input %3$@";
-"stats.timeline" = "Timeline";
-"stats.timeline_hint" = "Blue is playing and purple recording, to the minute; the 8 most-used devices and apps are shown.";
 "stats.export_week" = "This Week, by the Minute…";
 "stats.export_all" = "Everything, by the Hour…";
 "hearing.export_week" = "Last 7 Days, by the Minute…";
 "hearing.minute_readout" = "%1$@ · %2$d dB (peak %3$d dB)";
 "hearing.threshold_line" = "Threshold %d dB";
-"hearing.curve_hint" = "The average level of every 5 minutes; gaps are times nothing was heard. Export CSV for every minute.";
 "app_outputs.muted" = "Muted, so %@ can’t be heard";
 "app_outputs.silent" = "At 0%%, so %@ can’t be heard";
 "app_outputs.apps" = "apps";
@@ -279,12 +263,9 @@
 "stats.previous_week" = "Previous Week";
 "stats.next_week" = "Next Week";
 "stats.silent_day" = "Nothing played";
-"stats.played_on" = "Played %@";
 "stats.fact_recorded" = "recorded %@";
 "stats.fact_volume" = "average volume %@";
 "stats.fact_muted" = "muted %@";
-"stats.rhythm" = "Through the Day";
-"stats.where" = "Where It Went";
 "stats.apps" = "Apps";
 "stats.nothing" = "Nothing recorded";
 "stats.records" = "Records";
@@ -293,7 +274,6 @@
 "hearing.estimate" = "Estimate Listening Level";
 "hearing.estimate_hint" = "Works out, from what the default output plays, how loud it is at your ears and how much of a day’s safe listening that is. It’s all done on this Mac, and nothing is recorded.";
 "hearing.by_day" = "Day by Day";
-"hearing.dose_on" = "Dose %@";
 "hearing.fact_listened" = "listened %@";
 "hearing.fact_average" = "average %d dB";
 "hearing.fact_loudest" = "loudest %d dB";
@@ -323,16 +303,15 @@
 "hearing.dose_low" = "Well within";
 "hearing.dose_near" = "Getting close";
 "hearing.dose_over" = "Over the limit";
-"hearing.now" = "Now";
 "hearing.nothing_now" = "Nothing playing";
 "hearing.feel_soft" = "Soft";
 "hearing.feel_moderate" = "Moderate";
 "hearing.feel_loud" = "Loud";
 "hearing.feel_very_loud" = "Very loud";
+"hearing.dose_of_day" = "%d%% of a Day’s Dose";
 "hearing.dose_today" = "Today’s Dose";
 "hearing.distribution" = "Level Spread";
 "hearing.distribution_readout" = "%1$d dB: %2$@";
-"hearing.distribution_hint" = "How long each level was heard; orange is %d dB and up.";
 
 "shortcuts.microphone" = "Microphone";
 "shortcut.toggleMicrophone" = "Toggle Mute";
@@ -359,3 +338,4 @@
 "osd.mic_on" = "Microphone On";
 "osd.no_mic" = "No Microphone to Use";
 "osd.mic_locked" = "Microphone Locked";
+"hearing.curve" = "Through the day";

@@ -48,7 +48,7 @@ import Testing
     }
 }
 
-@Test func theMenuBarIconIsAlignedAsAWhole() {
+@MainActor @Test func theMenuBarIconIsAlignedAsAWhole() {
     let on = MenuBarIcon.image(.on), muted = MenuBarIcon.image(.muted)
     // A symbol's own image aligns by a middle band only, which let the menu bar crop the microphone's top.
     #expect(on.alignmentRect == NSRect(origin: .zero, size: on.size))

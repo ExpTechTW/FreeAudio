@@ -3,12 +3,10 @@ import Carbon.HIToolbox
 import SwiftUI
 
 struct ShortcutsPage: View {
-    @EnvironmentObject private var shortcuts: Shortcuts
+    @Environment(Shortcuts.self) private var shortcuts
 
     var body: some View {
         Form {
-            PageHeader(page: .shortcuts)
-
             Section {
                 ForEach(ShortcutAction.allCases) { action in
                     LabeledContent {
@@ -53,7 +51,7 @@ struct ShortcutsPage: View {
 
 /// A shortcut field: shows the keys, and records new ones once clicked. Esc cancels, Delete clears.
 private struct ShortcutRecorder: View {
-    @EnvironmentObject private var shortcuts: Shortcuts
+    @Environment(Shortcuts.self) private var shortcuts
     let action: ShortcutAction
     @State private var recording = false
     @State private var problem: String?

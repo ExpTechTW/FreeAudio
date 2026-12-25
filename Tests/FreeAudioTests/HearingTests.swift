@@ -53,4 +53,21 @@ import Testing
         #expect(monitor.day(now).monitored == 1)
         #expect(monitor.csv().split(separator: "\n").count == 2)
     }
+    @MainActor @Test func theLastMinuteHasALevelForEverySecond() {
+        let monitor = HearingMonitor(store: nil)
+        let headphones = AudioDevice(id: 1, uid: "hp", name: "Headphones", symbol: "headphones", kind: .headphones)
+        monitor.update {
+            $0.monitoring = true
+            $0.alerts = false
+        }
+        func play(_ meanSquare: Double?, seconds: Double) {
+            monitor.record(meanSquare: meanSquare, seconds: seconds, device: headphones, volume: 0.5, volumeDecibels: -30, muted: false, at: Date())
+        }
+        // The timer runs every second while playing and every five while idle.
+        play(0.5, seconds: 1.02)
+        play(nil, seconds: 5)
+        #expect(monitor.lastMinute.count == 6 && monitor.lastMinute[0] != nil && monitor.lastMinute[1...].allSatisfy { $0 == nil })
+        for _ in 0..<70 { play(0.5, seconds: 1) }
+        #expect(monitor.lastMinute.count == 60 && monitor.lastMinute.allSatisfy { $0 != nil })
+    }
 }

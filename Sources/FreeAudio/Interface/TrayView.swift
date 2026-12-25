@@ -1,365 +1,353 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// What the panel shows: the overview, or everything about one app or output device.
-private enum TrayPage: Equatable {
+private enum TrayPage: Hashable {
     case overview
     case app(String)
     case device(String)
 }
 
 struct TrayView: View {
-    @EnvironmentObject private var audio: AudioController
-    @EnvironmentObject private var language: LanguageSettings
+    private static let heightKey = "tray.contentHeight"
+
+    @Environment(LanguageSettings.self) private var language
     @State private var page = TrayPage.overview
-    /// Last measured content height; remembered so the panel opens at the right size.
-    @AppStorage("tray.contentHeight") private var contentHeight = 420.0
+    /// Starts at the last overview's height, so the panel opens at the right size.
+    @State private var contentHeight = UserDefaults.standard.object(forKey: heightKey) as? Double ?? 420
 
     var body: some View {
         // Scrolls only when the panel would be taller than the screen.
         ScrollView(.vertical) {
-            current
-                .padding(12)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if abs(height - contentHeight) > 0.5 { contentHeight = height }
-                }
+            PageContent(page: $page)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(max(contentHeight, 1), maxHeight))
+        .frame(width: Metrics.panelWidth, height: min(max(contentHeight, 1), maxHeight))
         .environment(\.locale, language.language.locale)
         // Rebuilds every string when the language changes.
         .id(language.language)
-        .frame(width: Metrics.panelWidth)
-        // The overview again the next time the panel opens.
-        .onDisappear { page = .overview }
-    }
-
-    private var maxHeight: CGFloat { (NSScreen.main?.visibleFrame.height ?? 900) - 40 }
-
-    /// A page whose app quit or whose device went away falls back to the overview.
-    @ViewBuilder private var current: some View {
-        switch page {
-        case .app(let id):
-            if let app = audio.apps.first(where: { $0.id == id }) {
-                AppPage(app: app) { go(.overview) }
-            } else {
-                Overview(open: go)
-            }
-        case .device(let uid):
-            if let device = audio.outputDevices.first(where: { $0.uid == uid }) {
-                DevicePage(device: device) { go(.overview) }
-            } else {
-                Overview(open: go)
-            }
-        case .overview:
-            Overview(open: go)
+        .onDisappear {
+            if page == .overview { UserDefaults.standard.set(contentHeight, forKey: Self.heightKey) }
+            // The overview again the next time the panel opens.
+            page = .overview
         }
     }
 
-    private func go(_ next: TrayPage) {
-        withAnimation(.snappy(duration: 0.2)) { page = next }
+    private var maxHeight: CGFloat { (NSScreen.main?.visibleFrame.height ?? 900) - 40 }
+}
+
+private struct PageContent: View {
+    @Environment(AudioController.self) private var audio
+    @Binding var page: TrayPage
+
+    var body: some View {
+        // A page whose app quit or whose device went away falls back to the overview.
+        Group {
+            if case .app(let id) = page, let app = audio.apps.first(where: { $0.id == id }) {
+                AppPage(app: app, back: back).transition(.push(from: .trailing))
+            } else if case .device(let uid) = page, let device = audio.outputDevices.first(where: { $0.uid == uid }) {
+                DevicePage(device: device, back: back).transition(.push(from: .trailing))
+            } else {
+                Overview(open: open).transition(.push(from: .leading))
+            }
+        }
     }
+
+    private func open(_ next: TrayPage) { withAnimation(.snappy(duration: 0.22)) { page = next } }
+    private func back() { open(.overview) }
 }
 
 // MARK: - Overview
 
 private struct Overview: View {
+    @Environment(AudioController.self) private var audio
     let open: (TrayPage) -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
-            OutputCard(open: open)
-            AppOutputsCard(open: open)
-            InputCard()
-            AppsCard(open: open)
+        VStack(spacing: 0) {
+            OutputSection(open: open)
+            AppOutputsSection(open: open)
+            PanelDivider()
+            InputSection()
+            PanelDivider()
+            AppsSection(open: open)
+            PanelDivider()
             Footer()
         }
+        .padding(.vertical, 6)
     }
 }
 
-private struct OutputCard: View {
-    @EnvironmentObject private var audio: AudioController
+private struct PanelDivider: View {
+    var body: some View { Divider().padding(.horizontal, Metrics.margin) }
+}
+
+private struct PanelSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).panelHeader().padding(.bottom, 2)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Metrics.margin)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The level of the output in use, and every output there is, always in the same place: choosing one only moves the
+/// highlight. While several play, each has its own level under its name.
+private struct OutputSection: View {
+    @Environment(AudioController.self) private var audio
     let open: (TrayPage) -> Void
 
     var body: some View {
         let main = audio.defaultOutput
-        // The system's output and the ones checked to play along with it, like AirPlay speakers.
-        let playing = [main].compactMap { $0 } + audio.extraOutputs
-        let others = audio.outputDevices.filter { !playing.contains($0) }
-        Card(title: L("section.output")) {
-            DeviceNotices(direction: .output, selected: main)
-            if playing.isEmpty {
+        let extras = audio.extraOutputs
+        let disabled = audio.isDisabled(.output)
+        PanelSection(title: L("section.output")) {
+            DeviceNotice(direction: .output)
+            if let main {
+                if extras.isEmpty { DeviceLevelControl(device: main, direction: .output, disabled: disabled) }
+            } else {
                 Text(L("device.output_not_found")).foregroundStyle(.secondary)
             }
-            ForEach(playing) { device in
-                LevelRow(device: device, direction: .output, isDefault: device == main) { open(.device(device.uid)) } accessory: {
+            ForEach(audio.outputDevices) { device in
+                let isMain = device == main
+                let playing = isMain || extras.contains(device)
+                let page = { open(.device(device.uid)) }
+                DeviceRow(
+                    device: device, direction: .output, use: !playing ? .none : isMain && disabled ? .standIn : .chosen,
+                    caption: audio.deviceSettings(for: device.uid).summary, open: page
+                ) {
+                    if playing { DetailButton(label: LF("a11y.device_processing", device.name), action: page) }
                     // The last output playing can't be unchecked.
-                    CheckButton(checked: true, standIn: device == main && audio.isDisabled(.output), label: LF("multi.remove_device", device.name)) {
-                        audio.toggleOutput(device)
-                    }
-                        .disabled(playing.count < 2)
+                    if !playing || !extras.isEmpty { ExtraOutputButton(device: device, playing: playing) }
                 }
-            }
-            if !others.isEmpty {
-                Divider()
-                ForEach(others) { device in
-                    HStack(spacing: 4) {
-                        ChoiceRow(device: device) { audio.select(device, .output) }
-                        CheckButton(checked: false, label: LF("multi.add_device", device.name)) { audio.toggleOutput(device) }
+                .contextMenu {
+                    if !playing || !extras.isEmpty {
+                        Button(LF(playing ? "multi.remove_device" : "multi.add_device", device.name)) { audio.toggleOutput(device) }
                     }
+                    Button(LF("a11y.device_processing", device.name), action: page)
+                }
+                if playing, !extras.isEmpty {
+                    DeviceLevelControl(device: device, direction: .output, disabled: isMain && disabled)
+                        .padding(.leading, Metrics.icon + Metrics.gap)
                 }
             }
         }
     }
 }
 
-/// Devices apps are sent to on their own, apart from the outputs everything plays on: no checkbox, and named after
-/// the apps, so they aren't taken for multi-output.
-private struct AppOutputsCard: View {
-    @EnvironmentObject private var audio: AudioController
+/// Plays along with the output in use, or stops doing so, like an AirPlay speaker's checkbox.
+private struct ExtraOutputButton: View {
+    @Environment(AudioController.self) private var audio
+    let device: AudioDevice
+    let playing: Bool
+
+    var body: some View {
+        let label = LF(playing ? "multi.remove_device" : "multi.add_device", device.name)
+        Button { audio.toggleOutput(device) } label: {
+            Image(systemName: playing ? "checkmark.circle.fill" : "plus.circle")
+                .foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                .frame(width: 22, height: Metrics.icon)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(playing ? .isSelected : [])
+    }
+}
+
+/// Devices apps are sent to on their own, apart from the outputs everything plays on: named after the apps, so they
+/// aren't taken for multi-output.
+private struct AppOutputsSection: View {
+    @Environment(AudioController.self) private var audio
     let open: (TrayPage) -> Void
 
     var body: some View {
         let outputs = audio.appOutputs
         if !outputs.isEmpty {
-            Card(title: L("section.app_outputs")) {
+            PanelDivider()
+            PanelSection(title: L("section.app_outputs")) {
                 ForEach(outputs, id: \.device) { device, apps in
-                    let visible = apps.filter { !audio.isHidden($0.id) }
+                    let names = apps.filter { !audio.isHidden($0.id) }.map(\.name).formatted(.list(type: .and))
                     let level = audio.level(of: device, .output)
-                    let names = visible.map(\.name).formatted(.list(type: .and))
-                    LevelRow(
-                        device: device, direction: .output, isDefault: false,
-                        caption: visible.isEmpty ? L("app_outputs.for_apps") : LF("app_outputs.for", names),
-                        warning: level.muted || level.volume <= 0.001
-                            ? RowWarning(symbol: "speaker.slash.fill", tint: .orange,
-                                         text: LF(level.muted ? "app_outputs.muted" : "app_outputs.silent", visible.isEmpty ? L("app_outputs.apps") : names))
-                            : nil
-                    ) { open(.device(device.uid)) } accessory: {
-                        AppIconStack(apps: visible)
+                    let page = { open(.device(device.uid)) }
+                    DeviceRow(
+                        device: device, direction: .output, use: .chosen,
+                        caption: names.isEmpty ? L("app_outputs.for_apps") : LF("app_outputs.for", names),
+                        warning: !level.isSilent ? nil : LF(level.muted ? "app_outputs.muted" : "app_outputs.silent", names.isEmpty ? L("app_outputs.apps") : names),
+                        open: page
+                    ) {
+                        DetailButton(label: LF("a11y.device_processing", device.name), action: page)
                     }
+                    DeviceLevelControl(device: device, direction: .output)
+                        .padding(.leading, Metrics.icon + Metrics.gap)
                 }
             }
         }
     }
 }
 
-/// The apps a device plays, overlapping, as a device's accessory.
-private struct AppIconStack: View {
-    let apps: [AudioApp]
-
-    var body: some View {
-        HStack(spacing: -8) {
-            ForEach(apps.prefix(3)) { AppIcon(app: $0, size: 20) }
-        }
-        .frame(minWidth: 22)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct InputCard: View {
-    @EnvironmentObject private var audio: AudioController
+private struct InputSection: View {
+    @Environment(AudioController.self) private var audio
 
     var body: some View {
         let main = audio.defaultInput
-        let others = audio.inputDevices.filter { $0 != main }
-        Card(title: L("section.input")) {
-            DeviceNotices(direction: .input, selected: main)
+        let disabled = audio.isDisabled(.input)
+        PanelSection(title: L("section.input")) {
+            DeviceNotice(direction: .input)
             if let main {
-                LevelRow(device: main, direction: .input, isDefault: true, open: nil) { EmptyView() }
+                DeviceLevelControl(device: main, direction: .input, disabled: disabled)
             } else {
                 Text(L("device.input_not_found")).foregroundStyle(.secondary)
             }
-            if !others.isEmpty {
-                Divider()
-                ForEach(others) { device in
-                    ChoiceRow(device: device) { audio.select(device, .input) }
-                }
+            ForEach(audio.inputDevices) { device in
+                DeviceRow(device: device, direction: .input, use: device != main ? .none : disabled ? .standIn : .chosen) { EmptyView() }
             }
         }
     }
 }
 
-/// A device in use: its name and what FreeAudio does to its sound, its level, mute and volume slider.
-private struct LevelRow<Accessory: View>: View {
-    @EnvironmentObject private var audio: AudioController
+/// A device in a list. Clicking one that isn't in use chooses it, and one that is opens its page. A stand-in is picked,
+/// and a locked device unlocked, by clicking it, like the others.
+private struct DeviceRow<Accessory: View>: View {
+    @Environment(AudioController.self) private var audio
     let device: AudioDevice
     let direction: DeviceDirection
-    /// The system default rather than an extra output; only it stands in for a missing device.
-    let isDefault: Bool
-    /// Replaces what FreeAudio does to the device as the line under its name.
+    let use: DeviceIcon.Use
     var caption: String?
-    var warning: RowWarning?
-    /// Opens the device's page; outputs have one.
-    let open: (() -> Void)?
+    var warning: String?
+    var open: (() -> Void)?
     @ViewBuilder let accessory: Accessory
 
     var body: some View {
-        let level = audio.level(of: device, direction)
-        // Standing in for the missing chosen device, or locked: kept silent, and says so in place of what's applied to it.
-        let disabled = isDefault && audio.isDisabled(direction)
-        let locked = disabled && audio.lockedDevices[direction] != nil
-        let summary = disabled
-            ? L(locked ? "device.locked" : "device.stand_in")
-            : caption ?? (direction == .output ? audio.deviceSettings(for: device.uid).summary : nil)
-        let use = LF(locked ? "guard.unlock_use" : "guard.use_current", device.name)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                let label = HStack(spacing: 8) {
-                    DeviceIcon(symbol: device.symbol, selected: true, standIn: disabled)
-                    NameAndSummary(name: device.name, summary: summary, warning: warning)
+        let locked = audio.lockedDevices[direction] != nil
+        HStack(spacing: 0) {
+            Button(action: act) {
+                HStack(spacing: Metrics.gap) {
+                    DeviceIcon(symbol: device.symbol, use: use)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(device.name).lineLimit(1).truncationMode(.middle)
+                        // A stand-in says it's kept silent in place of what's applied to it.
+                        Caption(text: use == .standIn ? L(locked ? "device.locked" : "device.stand_in") : caption, warning: warning)
+                    }
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: 34)
                 .contentShape(Rectangle())
-                // A stand-in is picked, and a locked device unlocked, by clicking it, like the devices listed under it; its ›
-                // still opens its page.
-                let action: (() -> Void)? = disabled ? { audio.useCurrentDevice(direction) } : open
-                // Only a row that does something is a button; a disabled one would look unavailable.
-                if let action {
-                    Button(action: action) { label }
-                        .buttonStyle(.plain)
-                        .help(disabled ? use : device.name)
-                        .accessibilityLabel(disabled ? use : device.name)
-                } else {
-                    label.help(device.name)
-                }
-                Text(percent(level.volume)).percentStyle()
-                IconButton(
-                    symbol: direction == .output ? speakerSymbol(volume: level.volume, muted: level.muted) : level.muted ? "mic.slash.fill" : "mic.fill",
-                    help: level.muted ? L("action.unmute") : L("action.mute"),
-                    label: LF(level.muted ? "a11y.unmute" : "a11y.mute", device.name)
-                ) {
-                    audio.toggleMute(device, direction)
-                }
-                .disabled(disabled)
-                if let open { DetailButton(label: LF("a11y.device_processing", device.name), action: open) }
-                accessory
             }
-            Slider(value: Binding(get: { level.volume }, set: { audio.setVolume($0, for: device, direction) }), in: 0...1) {
-                Text(LF("a11y.volume", device.name))
-            }
-            .labelsHidden()
-            // Gray while muted; dragging still works and unmutes, like the system controls.
-            .tint(level.muted ? Color.soundOff : nil)
-            .disabled(!level.adjustable || disabled)
-            .help(percent(level.volume))
-            .padding(.leading, Metrics.icon + 8)
+            .buttonStyle(.plain)
+            .help(use == .standIn ? LF(locked ? "guard.unlock_use" : "guard.use_current", device.name) : device.name)
+            .accessibilityAddTraits(use == .chosen ? .isSelected : [])
+            accessory
+        }
+        .rowHighlight()
+    }
+
+    private func act() {
+        switch use {
+        case .none: audio.select(device, direction)
+        case .standIn: audio.useCurrentDevice(direction)
+        case .chosen: open?()
         }
     }
 }
 
-/// A name, with what's applied to it in small print underneath.
-/// Something wrong with a row, shown in place of its summary.
-private struct RowWarning {
-    let symbol: String
-    let tint: Color
-    let text: String
-}
-
-private struct NameAndSummary: View {
-    let name: String
-    let summary: String?
-    var warning: RowWarning?
-    var playing = false
+/// A line of small print, or what's wrong in place of it.
+private struct Caption: View {
+    let text: String?
+    var warning: String?
+    var tint = Color.orange
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                Text(name).lineLimit(1).truncationMode(.middle)
-                if playing {
-                    Image(systemName: "waveform")
-                        .font(.caption)
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                }
-            }
-            if let warning {
-                Label(warning.text, systemImage: warning.symbol)
-                    .font(.caption)
-                    .foregroundStyle(warning.tint)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(warning.text)
-            } else if let summary {
-                Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-            }
+        if let line = warning ?? text {
+            Text(line)
+                .font(.caption)
+                .foregroundStyle(warning == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(line)
         }
     }
 }
 
-/// A device that isn't in use; choosing it makes it the system's.
-private struct ChoiceRow: View {
-    let device: AudioDevice
+/// The › at the end of a row that opens everything about it, as in System Settings.
+private struct DetailButton: View {
+    let label: String
     let action: () -> Void
 
     var body: some View {
-        MenuRow(action: action) {
-            HStack(spacing: 8) {
-                DeviceIcon(symbol: device.symbol)
-                Text(device.name).lineLimit(1).truncationMode(.middle)
-            }
+        Button(action: action) {
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .frame(width: 22, height: Metrics.icon)
+                .contentShape(Rectangle())
         }
-        .help(device.name)
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
 /// While the chosen device is missing that direction is off; a device something else switched to is locked.
-private struct DeviceNotices: View {
-    @EnvironmentObject private var audio: AudioController
+private struct DeviceNotice: View {
+    @Environment(AudioController.self) private var audio
     let direction: DeviceDirection
-    let selected: AudioDevice?
 
     var body: some View {
         if let missing = audio.missingDevices[direction] {
             Notice(
-                symbol: "exclamationmark.triangle.fill",
-                tint: .red,
-                title: LF("guard.missing_title", missing.name),
+                symbol: "exclamationmark.triangle.fill", tint: .red, title: LF("guard.missing_title", missing.name),
                 text: L(direction == .output ? "guard.output_disabled" : "guard.input_disabled")
             ) {
-                if let selected {
-                    Button(LF("guard.use_current", selected.name)) { audio.useCurrentDevice(direction) }
+                if let current = audio.defaultDevice(direction) {
+                    Button(LF("guard.use_current", current.name)) { audio.useCurrentDevice(direction) }
                 }
             }
+            .padding(.vertical, 4)
         } else if let locked = audio.lockedDevices[direction] {
             Notice(
-                symbol: "lock.fill",
-                tint: .orange,
-                title: LF("guard.locked_title", locked.device.name),
+                symbol: "lock.fill", tint: .orange, title: LF("guard.locked_title", locked.device.name),
                 text: LF(direction == .output ? "guard.locked_output" : "guard.locked_input", locked.chosen.name)
             ) {
                 // The title names the locked device already.
                 let unlock = Button(L("guard.unlock")) { audio.useCurrentDevice(direction) }
                 let back = Button(LF("guard.switch_back", locked.chosen.name)) { audio.select(locked.chosen, direction) }
-                // Both carry a device's name: side by side when they fit.
+                // Side by side when a device's name leaves room for it.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { unlock; back }
-                    VStack(alignment: .leading, spacing: 6) { unlock; back }
+                    HStack(spacing: 8) { back; unlock }
+                    VStack(alignment: .leading, spacing: 6) { back; unlock }
                 }
             }
+            .padding(.vertical, 4)
         }
     }
 }
 
-private struct AppsCard: View {
-    @EnvironmentObject private var audio: AudioController
+private struct AppsSection: View {
+    @Environment(AudioController.self) private var audio
     @Environment(\.locale) private var locale
     let open: (TrayPage) -> Void
 
     var body: some View {
-        Card(title: L("tray.app_volume")) {
+        PanelSection(title: L("tray.app_volume")) {
             if !audio.state.perAppEnabled {
-                HStack(spacing: 8) {
+                HStack {
                     Text(L("tray.per_app_off")).foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    Button(L("action.turn_on")) { audio.setPerAppEnabled(true) }
-                        .controlSize(.small)
+                    Spacer()
+                    Button(L("action.turn_on")) { audio.setPerAppEnabled(true) }.controlSize(.small)
                 }
             } else {
                 switch audio.permission {
                 case .notDetermined:
-                    Notice(symbol: "lock.shield", tint: .accentColor, text: L("permission.onboarding")) {
-                        Button(L("permission.request"), action: audio.requestPermission)
-                            .buttonStyle(.borderedProminent)
+                    Notice(symbol: "waveform", tint: .accentColor, text: L("permission.onboarding")) {
+                        Button(L("permission.request"), action: audio.requestPermission).buttonStyle(.borderedProminent)
                     }
                 case .denied:
                     Notice(symbol: "lock.fill", tint: .orange, text: L("permission.denied")) {
@@ -370,13 +358,12 @@ private struct AppsCard: View {
                 }
                 if !audio.conflictingApps.isEmpty {
                     Notice(
-                        symbol: "exclamationmark.triangle.fill",
-                        tint: .orange,
+                        symbol: "exclamationmark.triangle.fill", tint: .orange,
                         text: LF("conflict.warning", audio.conflictingApps.formatted(.list(type: .and).locale(locale)))
                     ) { EmptyView() }
                 }
                 if audio.apps.isEmpty {
-                    Text(L("tray.no_playing_apps")).foregroundStyle(.secondary)
+                    Text(L("tray.no_playing_apps")).foregroundStyle(.secondary).frame(minHeight: 26)
                 }
                 ForEach(audio.apps) { app in
                     AppRow(app: app) { open(.app(app.id)) }
@@ -392,77 +379,71 @@ private struct AppsCard: View {
     }
 }
 
+/// An app on one line, so the sliders line up: its name opens its page. A paused app's name is dimmed.
 private struct AppRow: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
     let app: AudioApp
     let open: () -> Void
 
     var body: some View {
-        let settings = audio.settings(for: app)
-        let warning: RowWarning? = if let uid = settings.outputUID, audio.appOutputMissing(app.id) {
-            RowWarning(symbol: "exclamationmark.triangle.fill", tint: .red, text: LF("guard.app_missing", audio.deviceName(uid: uid)))
-        } else if let silent = audio.silentOutput(forApp: app.id) {
-            RowWarning(symbol: "speaker.slash.fill", tint: .orange, text: LF(audio.level(of: silent, .output).muted ? "app.output_muted" : "app.output_silent", silent.name))
-        } else {
-            nil
-        }
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
                 Button(action: open) {
-                    HStack(spacing: 8) {
-                        AppIcon(app: app)
-                        NameAndSummary(name: app.name, summary: settings.summary(deviceName: audio.deviceName(uid:)), warning: warning, playing: app.isPlaying)
-                        Spacer(minLength: 0)
+                    HStack(spacing: Metrics.gap) {
+                        AppIcon(icon: app.icon)
+                        Text(app.name)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .foregroundStyle(app.isPlaying ? .primary : .secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .frame(width: 130)
                 .help(app.name)
-                Text(percent(settings.volume)).percentStyle()
-                IconButton(
-                    symbol: settings.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                    help: settings.muted ? L("action.unmute") : L("action.mute"),
-                    label: LF(settings.muted ? "a11y.unmute" : "a11y.mute", app.name)
-                ) {
-                    audio.updateSettings(for: app) { $0.muted.toggle() }
-                }
+                .accessibilityValue(L(app.isPlaying ? "app.playing" : "app.not_playing"))
+                AppLevelControl(app: app)
                 DetailButton(label: LF("a11y.app_settings", app.name), action: open)
             }
-            AppVolumeSlider(app: app, settings: settings)
-                .padding(.leading, Metrics.icon + 8)
+            .frame(minHeight: 30)
+            caption
+                .padding(.leading, Metrics.icon + Metrics.gap)
+                .padding(.top, -3)
+                .padding(.bottom, 4)
         }
+        .rowHighlight()
         .contextMenu {
             Button(L("app.hide")) { audio.setHidden(true, app: app.id, name: app.name) }
             Button(L("app.reset")) { audio.resetSettings(forApp: app.id) }
                 .disabled(audio.state.apps[app.id] == nil)
         }
     }
+
+    @ViewBuilder private var caption: some View {
+        let settings = audio.settings(for: app)
+        if let uid = settings.outputUID, audio.appOutputMissing(app.id) {
+            Caption(text: nil, warning: LF("guard.app_missing", audio.deviceName(uid: uid)), tint: .red)
+        } else if let silent = audio.silentOutput(forApp: app.id) {
+            Caption(text: nil, warning: LF(audio.level(of: silent, .output).muted ? "app.output_muted" : "app.output_silent", silent.name))
+        } else if let summary = settings.summary(deviceName: audio.deviceName(uid:)) {
+            Caption(text: summary)
+        }
+    }
 }
 
-
 private struct Footer: View {
-    @EnvironmentObject private var updater: Updater
+    @Environment(Updater.self) private var updater
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text(LF("settings.version", updater.build.label))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                ReleaseBadge(prerelease: updater.build.isPrerelease)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 0) {
             // Only when a newer build is out.
             if let release = updater.available {
-                MenuRow {
-                    updater.showAvailable()
-                } label: {
+                MenuRow(action: updater.showAvailable) {
                     HStack {
-                        Text(updaterTitle(release))
+                        Text(updateTitle(release))
                         Spacer()
-                        updateProgress
+                        if updater.isBusy { ProgressView().controlSize(.small) } else { Circle().fill(.tint).frame(width: 7, height: 7) }
                     }
                 }
                 .disabled(updater.isBusy)
@@ -477,22 +458,16 @@ private struct Footer: View {
             } label: {
                 ShortcutLabel(title: L("action.quit"), keys: "⌘Q")
             }
+            Text(updater.build.title)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(.vertical, 4)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Metrics.margin)
+        .padding(.top, 6)
     }
 
-    @ViewBuilder private var updateProgress: some View {
-        switch updater.phase {
-        case .downloading(let percent):
-            ProgressView(value: Double(percent), total: 100).progressViewStyle(.circular).controlSize(.small)
-        case .installing:
-            ProgressView().controlSize(.small)
-        default:
-            Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
-        }
-    }
-
-    private func updaterTitle(_ release: Release) -> String {
+    private func updateTitle(_ release: Release) -> String {
         switch updater.phase {
         case .downloading(let percent): LF("update.downloading", "\(percent)%")
         case .installing: L("update.installing")
@@ -517,179 +492,81 @@ private struct ShortcutLabel: View {
 
 // MARK: - App and device pages
 
-/// Back to the overview, and what the page is about.
+/// Back to the overview, what the page is about, and back to how it was.
 private struct PageTitle<Icon: View>: View {
     let title: String
-    let subtitle: String
+    let detail: String
+    let canReset: Bool
+    let resetHelp: String
+    let reset: () -> Void
     let back: () -> Void
     @ViewBuilder let icon: Icon
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: Metrics.gap) {
             Button(action: back) {
-                Label(L("tray.back"), systemImage: "chevron.left").font(.callout.weight(.medium))
+                Image(systemName: "chevron.left")
+                    .fontWeight(.semibold)
+                    .frame(width: 22, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .keyboardShortcut(.cancelAction)
-            HStack(spacing: 10) {
-                icon
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+            .help(L("tray.back"))
+            .accessibilityLabel(L("tray.back"))
+            icon
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            .padding(.horizontal, 4)
+            Spacer(minLength: 0)
+            Button(L("action.reset"), action: reset)
+                .controlSize(.small)
+                .help(resetHelp)
+                .disabled(!canReset)
         }
+        .padding(.leading, Metrics.margin - 6)
+        .padding(.trailing, Metrics.margin)
+        .padding(.vertical, 10)
     }
 }
 
 private struct AppPage: View {
+    @Environment(AudioController.self) private var audio
     let app: AudioApp
     let back: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            PageTitle(title: app.name, subtitle: L(app.isPlaying ? "app.playing" : "app.not_playing"), back: back) {
-                AppIcon(app: app, size: 32)
-            }
-            AppEditor(app: app)
+        VStack(spacing: 0) {
+            PageTitle(
+                title: app.name, detail: L(app.isPlaying ? "app.playing" : "app.not_playing"), canReset: audio.state.apps[app.id] != nil,
+                resetHelp: L("app.reset"), reset: { audio.resetSettings(forApp: app.id) }, back: back
+            ) { AppIcon(icon: app.icon) }
+            PanelForm { AppSections(app: app) }
         }
     }
 }
 
 private struct DevicePage: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
     let device: AudioDevice
     let back: () -> Void
-    @State private var correctionError = false
 
     var body: some View {
-        let settings = audio.deviceSettings(for: device.uid)
-        let level = audio.level(of: device, .output)
-        VStack(alignment: .leading, spacing: 10) {
-            PageTitle(title: device.name, subtitle: L("device.processing_hint"), back: back) {
-                DeviceIcon(symbol: device.symbol, selected: true)
-            }
-
-            Card(title: L("detail.volume")) {
-                HStack(spacing: 8) {
-                    Slider(value: Binding(get: { level.volume }, set: { audio.setVolume($0, for: device, .output) }), in: 0...1) {
-                        Text(LF("a11y.volume", device.name))
-                    }
-                    .labelsHidden()
-                    .tint(level.muted ? Color.soundOff : nil)
-                    .disabled(!level.adjustable)
-                    Text(percent(level.volume)).percentStyle()
-                    IconButton(
-                        symbol: speakerSymbol(volume: level.volume, muted: level.muted),
-                        help: level.muted ? L("action.unmute") : L("action.mute"),
-                        label: LF(level.muted ? "a11y.unmute" : "a11y.mute", device.name)
-                    ) {
-                        audio.toggleMute(device, .output)
-                    }
-                }
-            }
-
-            Card(title: L("detail.sound")) {
-                LabeledRow(L("balance.help")) {
-                    BalanceSlider(value: settings.balance) { value in audio.updateDeviceSettings(for: device) { $0.balance = value } }
-                }
-                ChannelRow(mode: settings.channels) { mode in audio.updateDeviceSettings(for: device) { $0.channels = mode } }
-                SwitchRow(L("leveling.title"), isOn: settings.leveling) { on in audio.updateDeviceSettings(for: device) { $0.leveling = on } }
-                    .help(L("leveling.help"))
-                LabeledRow(L("delay.title")) {
-                    Slider(
-                        value: Binding(
-                            get: { settings.delay * 1_000 },
-                            set: { value in audio.updateDeviceSettings(for: device) { $0.delay = (value / 10).rounded() / 100 } }
-                        ),
-                        in: 0...DelayLine.maximum * 1_000
-                    ) { Text(L("delay.title")) }
-                    .labelsHidden()
-                    Text("\(Int((settings.delay * 1_000).rounded())) ms")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                        .frame(minWidth: 52, alignment: .trailing)
-                }
-                .help(L("delay.help"))
-            }
-
-            Card(title: L("correction.title")) {
-                correction(settings.correction)
-            }
-
-            Card {
-                EqualizerPanel(settings: settings.eq) { eq in audio.updateDeviceSettings(for: device) { $0.eq = eq } }
-            }
-
-            Button(L("detail.reset_device"), role: .destructive) { audio.resetDeviceSettings(uid: device.uid) }
-                .buttonStyle(.borderless)
-                .disabled(settings.isDefault)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            PageTitle(
+                title: device.name, detail: L("device.processing_hint"), canReset: !audio.deviceSettings(for: device.uid).isDefault,
+                resetHelp: L("detail.reset_device"), reset: { audio.resetDeviceSettings(uid: device.uid) }, back: back
+            ) { DeviceIcon(symbol: device.symbol, use: .chosen) }
+            PanelForm { DeviceSections(device: device) }
         }
-    }
-
-    /// Headphone correction from an AutoEq profile.
-    @ViewBuilder private func correction(_ correction: HeadphoneCorrection?) -> some View {
-        HStack(spacing: 8) {
-            Menu(correction?.name ?? L("correction.none")) {
-                Button(L("correction.import_file")) { importCorrection(fromFile: true) }
-                Button(L("correction.paste")) { importCorrection(fromFile: false) }
-                if correction != nil {
-                    Divider()
-                    Button(L("correction.remove"), role: .destructive) {
-                        audio.updateDeviceSettings(for: device) { $0.correction = nil }
-                    }
-                }
-            }
-            .menuStyle(.button)
-            .controlSize(.small)
-            .fixedSize()
-            Spacer(minLength: 4)
-            if let correction {
-                Toggle(L("correction.title"), isOn: Binding(
-                    get: { correction.enabled },
-                    set: { on in audio.updateDeviceSettings(for: device) { $0.correction?.enabled = on } }
-                ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
-            }
-        }
-        Text(correctionError ? L("correction.invalid") : correction.map { LF("correction.filters", $0.filters.count) } ?? L("correction.help"))
-            .font(.caption)
-            .foregroundStyle(correctionError ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func importCorrection(fromFile: Bool) {
-        var text: String?, name = L("correction.pasted")
-        if fromFile {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.plainText]
-            NSApp.activate()
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            text = try? String(contentsOf: url, encoding: .utf8)
-            // "Sennheiser HD 600 ParametricEQ.txt" is the Sennheiser HD 600.
-            name = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "ParametricEQ", with: "")
-                .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
-        } else {
-            text = NSPasteboard.general.string(forType: .string)
-        }
-        guard let profile = text.flatMap({ HeadphoneCorrection.parse($0, name: name.isEmpty ? L("correction.title") : name) }) else {
-            correctionError = true
-            return
-        }
-        correctionError = false
-        audio.updateDeviceSettings(for: device) { $0.correction = profile }
     }
 }
 
 #if DEBUG
 /// Lets layout snapshots show the page of an app or an output device.
 struct TrayPagePreview: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
     var appID: String?
     var deviceUID: String?
 
@@ -701,7 +578,6 @@ struct TrayPagePreview: View {
                 DevicePage(device: device) {}
             }
         }
-        .padding(12)
         .frame(width: Metrics.panelWidth)
     }
 }

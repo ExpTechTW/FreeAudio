@@ -3,214 +3,61 @@ import SwiftUI
 
 enum Metrics {
     static let panelWidth: CGFloat = 360
+    /// From the panel's edge to what's in it.
+    static let margin: CGFloat = 14
     static let icon: CGFloat = 26
+    /// Between an icon and what's beside it.
+    static let gap: CGFloat = 8
 }
 
 extension Color {
     /// Fill of a slider whose sound is off (muted or disabled).
     static let soundOff = Color(nsColor: .darkGray)
-    /// A stand-in device's icon and checkmark: plainly filled, unlike a device not in use, but not the accent colour of
-    /// one the user chose.
+    /// A stand-in device's icon: plainly filled, unlike a device not in use, but not the accent colour of one the user
+    /// chose.
     static let standIn = Color(nsColor: .systemGray)
 }
 
-/// Controls that belong together, on a rounded background like a module in Control Center.
-struct Card<Content: View>: View {
-    var title: String?
-    @ViewBuilder let content: Content
+func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 
-    init(title: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let title {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            content
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
+// MARK: - Icons
 
 /// Round device icon, filled with the accent colour when selected, as in the system Sound menu. A stand-in, which macOS
 /// fell back to while the chosen device is missing, is filled gray instead: it's in use, but not by choice, and silent.
 struct DeviceIcon: View {
+    enum Use { case none, chosen, standIn }
+
     let symbol: String
-    var selected = false
-    var standIn = false
+    var use = Use.none
 
     var body: some View {
         Image(systemName: symbol)
             .font(.callout)
-            .foregroundStyle(selected || standIn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(use == .none ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
             .frame(width: Metrics.icon, height: Metrics.icon)
-            .background(Circle().fill(standIn ? AnyShapeStyle(Color.standIn) : selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary)))
+            .background(fill, in: Circle())
             .accessibilityHidden(true)
+    }
+
+    private var fill: AnyShapeStyle {
+        switch use {
+        case .none: AnyShapeStyle(.fill.tertiary)
+        case .chosen: AnyShapeStyle(.tint)
+        case .standIn: AnyShapeStyle(Color.standIn)
+        }
     }
 }
 
 struct AppIcon: View {
-    let app: AudioApp
+    let icon: NSImage
     var size = Metrics.icon
 
     var body: some View {
-        Image(nsImage: app.icon)
+        Image(nsImage: icon)
             .resizable()
             .interpolation(.high)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-    }
-}
-
-/// The label of a menu item: full width, highlighted under the pointer, and clickable across the whole
-/// highlighted area rather than only on its text.
-private struct MenuItemLabel: ViewModifier {
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear)))
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
-            // The panel hides without an exit event; don't come back highlighted.
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in hovering = false }
-    }
-}
-
-/// A full-width menu-style row, like items in system menus.
-struct MenuRow<Label: View>: View {
-    var shortcut: KeyboardShortcut?
-    let action: () -> Void
-    @ViewBuilder let label: Label
-
-    var body: some View {
-        Button(action: action) {
-            label.modifier(MenuItemLabel())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(shortcut)
-        .padding(.horizontal, -6)
-    }
-}
-
-/// Small borderless icon button with a tooltip.
-struct IconButton: View {
-    let symbol: String
-    let help: String
-    /// Spoken label; names the target when several rows have the same button.
-    var label: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        // A slashed speaker or microphone is red, like the menu bar icon.
-        .foregroundStyle(symbol.contains(".slash") ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-        .help(help)
-        .accessibilityLabel(label ?? help)
-    }
-}
-
-/// The › at the end of a row that opens everything about it, as in System Settings.
-struct DetailButton: View {
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
-        .help(label)
-        .accessibilityLabel(label)
-    }
-}
-
-/// A label on the left and its control on the right.
-struct LabeledRow<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(title).lineLimit(1).layoutPriority(1)
-            Spacer(minLength: 4)
-            content
-        }
-        .frame(minHeight: 24)
-    }
-}
-
-/// A label on the left and a switch on the right.
-struct SwitchRow: View {
-    let title: String
-    let isOn: Bool
-    let onChange: (Bool) -> Void
-
-    init(_ title: String, isOn: Bool, onChange: @escaping (Bool) -> Void) {
-        self.title = title
-        self.isOn = isOn
-        self.onChange = onChange
-    }
-
-    var body: some View {
-        LabeledRow(title) {
-            Toggle(title, isOn: Binding(get: { isOn }, set: { onChange($0) }))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
-        }
-    }
-}
-
-/// Something that needs attention, tinted by how much.
-struct Notice<Actions: View>: View {
-    let symbol: String
-    let tint: Color
-    var title: String?
-    let text: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                if let title {
-                    Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                }
-                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                actions.controlSize(.small)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -226,6 +73,15 @@ struct MenuBarIcon: View {
     }
 
     static func image(_ state: AudioController.MicrophoneState) -> NSImage {
+        if let image = images[state] { return image }
+        let image = draw(state)
+        images[state] = image
+        return image
+    }
+
+    private static var images: [AudioController.MicrophoneState: NSImage] = [:]
+
+    private static func draw(_ state: AudioController.MicrophoneState) -> NSImage {
         var configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
         if state != .on { configuration = configuration.applying(.init(paletteColors: [.systemRed])) }
         guard let glyph = NSImage(systemSymbolName: state == .on ? "mic.fill" : "mic.slash.fill", accessibilityDescription: "FreeAudio")?
@@ -250,122 +106,192 @@ func speakerSymbol(volume: Double, muted: Bool) -> String {
     return volume < 0.34 ? "speaker.wave.1.fill" : volume < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
 }
 
-func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+// MARK: - Buttons and rows
 
-extension Text {
-    func percentStyle() -> some View {
-        font(.callout.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .frame(width: 40, alignment: .trailing)
-    }
-}
-
-/// Release or pre-release, like the label GitHub puts on a release: green for a release, orange for a pre-release.
-struct ReleaseBadge: View {
-    let prerelease: Bool
+/// Small borderless icon button with a tooltip.
+struct IconButton: View {
+    let symbol: String
+    let help: String
+    /// Spoken label; names the target when several rows have the same button.
+    var label: String?
+    let action: () -> Void
 
     var body: some View {
-        let color: Color = prerelease ? .orange : .green
-        Text(L(prerelease ? "update.kind_prerelease" : "update.kind_release"))
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.14)))
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: Metrics.icon, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        // A slashed speaker or microphone is red, like the menu bar icon.
+        .foregroundStyle(symbol.contains(".slash") ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .help(help)
+        .accessibilityLabel(label ?? help)
     }
 }
 
-/// Output device with a round checkbox, for choosing extra outputs.
+/// Highlights a row under the pointer, a little wider than what's in it, like items in system menus.
+private struct RowHighlight: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 6)
+            .background(hovering ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .onHover { hovering = $0 }
+            // The panel hides without an exit event; don't come back highlighted.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in hovering = false }
+            .padding(.horizontal, -6)
+    }
+}
+
+extension View {
+    func rowHighlight() -> some View { modifier(RowHighlight()) }
+}
+
+/// A full-width menu-style row, clickable across the whole highlighted area rather than only on its text.
+struct MenuRow<Label: View>: View {
+    var shortcut: KeyboardShortcut?
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                .contentShape(Rectangle())
+                .rowHighlight()
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(shortcut)
+    }
+}
+
+/// Output device with a checkmark, for choosing extra outputs.
 struct DeviceCheckRow: View {
     let device: AudioDevice
     let checked: Bool
     let action: () -> Void
 
     var body: some View {
-        MenuRow(action: action) {
-            HStack(spacing: 8) {
-                DeviceIcon(symbol: device.symbol, selected: checked)
+        Toggle(isOn: Binding(get: { checked }, set: { _ in action() })) {
+            HStack(spacing: Metrics.gap) {
+                // Symbols differ in width; the names line up.
+                Image(systemName: device.symbol).frame(width: 20).accessibilityHidden(true)
                 Text(device.name).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                CheckMark(checked: checked)
             }
         }
-        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
 
-/// The round checkbox of an output that can play along with others, as in the AirPlay list.
-struct CheckMark: View {
-    let checked: Bool
-    /// Gray, like a stand-in's `DeviceIcon`.
-    var standIn = false
+/// A row's name, with a line of small print under it.
+struct RowLabel: View {
+    let title: String
+    let detail: String
 
     var body: some View {
-        Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-            .font(.body)
-            .foregroundStyle(standIn ? AnyShapeStyle(Color.standIn) : checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-            .frame(width: 22, height: 22)
-            .accessibilityHidden(true)
-    }
-}
-
-/// A checkbox button for an output that plays while multi-output is on.
-struct CheckButton: View {
-    let checked: Bool
-    var standIn = false
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            CheckMark(checked: checked, standIn: standIn).contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.borderless)
-        .help(label)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
 
-/// Left/right balance: a native slider filled from the centre.
-struct BalanceSlider: View {
-    let value: Double
-    let onChange: (Double) -> Void
+/// Something that needs attention, and what can be done about it.
+struct Notice<Actions: View>: View {
+    let symbol: String
+    let tint: Color
+    var title: String?
+    let text: String
+    @ViewBuilder let actions: Actions
 
     var body: some View {
-        Slider(
-            value: Binding(get: { value }, set: { onChange(abs($0) < 0.04 ? 0 : ($0 * 100).rounded() / 100) }),
-            in: -1...1,
-            neutralValue: 0
-        ) {
-            Text(L("balance.help"))
-        } minimumValueLabel: {
-            Text(L("balance.left"))
-        } maximumValueLabel: {
-            Text(L("balance.right"))
-        } ticks: {
-            SliderTick(0)
+        HStack(alignment: .firstTextBaseline, spacing: Metrics.gap) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                if let title { Text(title).fontWeight(.semibold) }
+                Text(text).font(.callout).foregroundStyle(title == nil ? .primary : .secondary)
+                actions.controlSize(.small)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .labelsHidden()
-        .help(L("balance.help"))
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
-/// Stereo, mono, or left and right swapped.
-struct ChannelRow: View {
-    let mode: ChannelMode
-    let onChange: (ChannelMode) -> Void
+// MARK: - Levels
+
+extension Text {
+    /// Digits as wide as each other, in a column of their own.
+    func percentStyle() -> some View {
+        font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).frame(width: 38, alignment: .trailing)
+    }
+}
+
+/// A device's mute button, volume slider and level.
+struct DeviceLevelControl: View {
+    @Environment(AudioController.self) private var audio
+    let device: AudioDevice
+    let direction: DeviceDirection
+    /// Kept silent by FreeAudio, so there's nothing to set.
+    var disabled = false
 
     var body: some View {
-        LabeledRow(L("channels.title")) {
-            Picker(L("channels.title"), selection: Binding(get: { mode }, set: onChange)) {
-                ForEach(ChannelMode.allCases) { Text($0.title).tag($0) }
+        let level = audio.level(of: device, direction)
+        HStack(spacing: Metrics.gap) {
+            IconButton(
+                symbol: direction == .output ? speakerSymbol(volume: level.volume, muted: level.muted) : level.muted ? "mic.slash.fill" : "mic.fill",
+                help: L(level.muted ? "action.unmute" : "action.mute"),
+                label: LF(level.muted ? "a11y.unmute" : "a11y.mute", device.name)
+            ) { audio.toggleMute(device, direction) }
+            Slider(value: Binding(get: { level.volume }, set: { audio.setVolume($0, for: device, direction) }), in: 0...1) {
+                Text(LF("a11y.volume", device.name))
             }
             .labelsHidden()
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .fixedSize()
+            // Gray while muted; dragging still works and unmutes, like the system controls.
+            .tint(level.muted ? Color.soundOff : nil)
+            .disabled(!level.adjustable)
+            Text(percent(level.volume)).percentStyle()
         }
+        .disabled(disabled)
+    }
+}
+
+/// An app's mute button, volume slider and level.
+struct AppLevelControl: View {
+    @Environment(AudioController.self) private var audio
+    let app: AudioApp
+
+    var body: some View {
+        let settings = audio.settings(for: app)
+        HStack(spacing: 4) {
+            IconButton(
+                symbol: settings.isSilenced ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                help: L(settings.muted ? "action.unmute" : "action.mute"),
+                label: LF(settings.muted ? "a11y.unmute" : "a11y.mute", app.name)
+            ) { audio.updateSettings(for: app) { $0.muted.toggle() } }
+            // 0–200%; the tick in the middle is the app's own level.
+            Slider(value: Binding(get: { settings.volume }, set: { setVolume($0, from: settings.volume) }), in: 0...2) {
+                Text(LF("a11y.volume", app.name))
+            } ticks: {
+                SliderTick(1)
+            }
+            .labelsHidden()
+            .tint(settings.muted || audio.appOutputMissing(app.id) ? Color.soundOff : nil)
+            Text(percent(settings.volume)).percentStyle()
+        }
+    }
+
+    private func setVolume(_ value: Double, from current: Double) {
+        let volume = abs(value - 1) < 0.03 ? 1 : (value * 100).rounded() / 100
+        guard volume != current else { return }
+        // Like the device sliders, moving a muted app's slider unmutes it.
+        audio.updateSettings(for: app) { $0.volume = volume; $0.muted = false }
     }
 }
 
@@ -402,141 +328,4 @@ extension AppAudioSettings {
 
 private func balanceSummary(_ balance: Double) -> String {
     LF("summary.balance", "\(L(balance < 0 ? "balance.left" : "balance.right")) \(percent(abs(balance)))")
-}
-
-// MARK: - Equalizer
-
-/// The Music app's equalizer: on/off, preset menu, preamp, a dB scale and ten band sliders.
-struct EqualizerPanel: View {
-    let settings: EQSettings
-    let onChange: (EQSettings) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(L("eq.title"))
-                Spacer(minLength: 8)
-                Picker(L("eq.preset"), selection: Binding(get: { settings.preset }, set: { preset in change { $0.apply(preset) } })) {
-                    // Like the Music app: "Manual" first, then the presets in alphabetical order.
-                    if settings.preset == .custom {
-                        Text(EQPreset.custom.title).tag(EQPreset.custom)
-                        Divider()
-                    }
-                    ForEach(presets) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                Toggle(L("eq.title"), isOn: Binding(get: { settings.enabled }, set: { on in change { $0.enabled = on } }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
-            }
-
-            HStack(alignment: .top, spacing: 0) {
-                band(title: L("eq.preamp"), value: settings.preamp) { value in change { $0.setPreamp(value) } }
-                    .frame(width: 44)
-
-                VStack(alignment: .trailing) {
-                    Text("+12 dB")
-                    Spacer()
-                    Text("0 dB")
-                    Spacer()
-                    Text("−12 dB")
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(height: EQSlider.height)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.trailing, 4)
-
-                ForEach(0..<Equalizer.bandCount, id: \.self) { index in
-                    band(title: Equalizer.labels[index], value: settings.gains[index], unit: "Hz") { value in
-                        change { $0.setGain(value, band: index) }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .opacity(settings.enabled ? 1 : 0.5)
-
-            HStack {
-                Spacer()
-                Button(L("action.reset")) { change { $0.apply(.flat) } }
-                    .buttonStyle(.borderless)
-                    .disabled(settings.preamp == 0 && settings.gains.allSatisfy { $0 == 0 })
-            }
-        }
-    }
-
-    private var presets: [EQPreset] {
-        EQPreset.allCases.filter { $0 != .custom }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
-
-    private func band(title: String, value: Double, unit: String = "", onChange: @escaping (Double) -> Void) -> some View {
-        VStack(spacing: 4) {
-            EQSlider(value: value, label: unit.isEmpty ? title : "\(title) \(unit)", onChange: onChange)
-                .frame(height: EQSlider.height)
-            Text(title)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-
-    private func change(_ edit: (inout EQSettings) -> Void) {
-        var next = settings
-        edit(&next)
-        onChange(next)
-    }
-}
-
-/// A native vertical slider, filled from 0 dB (SwiftUI's `Slider` can't be vertical on macOS).
-struct EQSlider: NSViewRepresentable {
-    static let height: CGFloat = 108
-
-    let value: Double
-    let label: String
-    let onChange: (Double) -> Void
-
-    func makeNSView(context: Context) -> NSSlider {
-        let slider = NSSlider(
-            value: value,
-            minValue: Equalizer.gainRange.lowerBound,
-            maxValue: Equalizer.gainRange.upperBound,
-            target: context.coordinator,
-            action: #selector(Coordinator.changed(_:))
-        )
-        slider.isVertical = true
-        slider.isContinuous = true
-        slider.neutralValue = 0
-        // Eleven accent-filled tracks side by side would overpower the panel.
-        slider.tintProminence = .secondary
-        slider.controlSize = .small
-        slider.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        return slider
-    }
-
-    func updateNSView(_ slider: NSSlider, context: Context) {
-        context.coordinator.onChange = onChange
-        if slider.doubleValue != value { slider.doubleValue = value }
-        slider.toolTip = String(format: "%@  %+.1f dB", label, value)
-        slider.setAccessibilityLabel(label)
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange) }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var onChange: (Double) -> Void
-        init(onChange: @escaping (Double) -> Void) { self.onChange = onChange }
-
-        @objc func changed(_ sender: NSSlider) {
-            // Tenth-of-a-decibel steps, with a detent at 0 dB.
-            var value = (sender.doubleValue * 10).rounded() / 10
-            if abs(value) < 0.4 { value = 0 }
-            onChange(value)
-        }
-    }
 }

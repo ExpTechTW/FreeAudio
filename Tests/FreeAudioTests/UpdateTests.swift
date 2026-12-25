@@ -204,7 +204,7 @@ private extension BuildInfo {
         #expect(throws: UpdateFailure.damaged) {
             let junk = folder.appendingPathComponent("junk.zip")
             try Data("not a zip".utf8).write(to: junk)
-            try UpdateInstaller.unpack(junk, into: folder.appendingPathComponent("junk"))
+            _ = try UpdateInstaller.unpack(junk, into: folder.appendingPathComponent("junk"))
         }
     }
 

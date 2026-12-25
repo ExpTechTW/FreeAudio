@@ -7,9 +7,9 @@ struct FreeAudioApp: App {
     var body: some Scene {
         MenuBarExtra {
             TrayView()
-                .environmentObject(appDelegate.audio)
-                .environmentObject(appDelegate.language)
-                .environmentObject(appDelegate.updater)
+                .environment(appDelegate.audio)
+                .environment(appDelegate.language)
+                .environment(appDelegate.updater)
         } label: {
             MenuBarLabel(audio: appDelegate.audio)
         }
@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Menu bar only, also when started without the app bundle (e.g. `swift run`).
         NSApp.setActivationPolicy(.accessory)
-        SettingsWindow.shared.configure(audio: audio, language: language, updater: updater, shortcuts: shortcuts)
+        SettingsWindow.shared.models = .init(audio: audio, language: language, updater: updater, shortcuts: shortcuts)
         shortcuts.perform = { [weak self] action in self?.runShortcut(action) }
         updater.start()
     }
@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// Observes the controller so the menu bar icon follows the microphone.
 private struct MenuBarLabel: View {
-    @ObservedObject var audio: AudioController
+    let audio: AudioController
 
     var body: some View {
         MenuBarIcon(state: audio.microphoneState)

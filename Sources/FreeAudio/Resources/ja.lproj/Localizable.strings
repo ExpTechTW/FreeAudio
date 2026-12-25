@@ -17,7 +17,7 @@
 "device.input_not_found" = "入力デバイスが見つかりません";
 "device.follow_system" = "システムのデフォルト";
 "device.unavailable" = "%@（未接続）";
-"device.processing_hint" = "このデバイスで再生されるすべてのサウンドに適用されます";
+"device.processing_hint" = "再生されるすべてのサウンドに適用";
 
 "mic.on" = "マイクは使用可能";
 "mic.muted" = "マイクは消音中";
@@ -33,13 +33,12 @@
 "guard.unknown_device" = "選択したデバイス";
 "guard.switch_back" = "「%@」に戻す";
 "guard.locked_title" = "「%@」をロックしました";
-"guard.locked_output" = "システムが出力をこのデバイスに切り替えました。FreeAudio は切り替えに従いましたが、消音して音を出しません。選択中のデバイスは「%@」です。";
-"guard.locked_input" = "システムがマイクをこのデバイスに切り替えました。FreeAudio は切り替えに従いましたが、消音して音を拾いません。選択中のデバイスは「%@」です。";
+"guard.locked_output" = "システムがこのデバイスに切り替えたため、FreeAudio が消音しました。選択中のデバイスは「%@」です。";
+"guard.locked_input" = "システムがこのマイクに切り替えたため、FreeAudio が消音しました。選択中のデバイスは「%@」です。";
 "guard.unlock" = "ロックを解除して使う";
 "guard.unlock_use" = "ロックを解除して「%@」を使う";
 "guard.ok" = "OK";
 "guard.app_missing" = "「%@」が見つからないため、このアプリの音を無効にしています";
-
 
 "tray.app_volume" = "アプリ別音量";
 "tray.no_playing_apps" = "オーディオを再生中のアプリはありません";
@@ -91,7 +90,6 @@
 "permission.status_not_determined" = "未許可";
 "permission.status_unknown" = "確認できません";
 
-"app.tagline" = "アプリごとに音量・出力・イコライザを調整";
 "settings.launch_at_login" = "ログイン時に起動";
 "settings.login_needs_approval" = "「システム設定 > 一般 > ログイン項目」で FreeAudio を許可してください。";
 "settings.remember_sound" = "再起動後にサウンド設定を復元";
@@ -161,15 +159,10 @@
 "a11y.device_processing" = "「%@」の音声処理";
 
 "settings.page.general" = "一般";
-"settings.page.general_subtitle" = "言語、ログイン時の起動、デバイス、アクセス許可。";
 "settings.page.statistics" = "統計";
-"settings.page.statistics_subtitle" = "いつ、どのデバイスとアプリで、どれだけ聴いたか。";
 "settings.page.hearing" = "聴覚";
-"settings.page.hearing_subtitle" = "耳に届く音量と 1 日の聴取量を推定し、聴力を守ります。";
 "settings.page.updates" = "アップデート";
-"settings.page.updates_subtitle" = "Apple の公証を受けた新しいバージョンを GitHub から取得します。";
 "settings.page.about" = "情報";
-"settings.page.about_subtitle" = "バージョン、ソースコード、ライセンス。";
 "about.links" = "リンク";
 "about.github" = "GitHub でソースコードを見る";
 "about.changelog" = "更新履歴";
@@ -183,7 +176,6 @@
 "stats.devices" = "デバイス";
 "stats.tracking" = "使用状況を記録";
 "stats.tracking_hint" = "デバイスとアプリごとに、再生・録音していた時間、音量、ミュート、使ったデバイスを 1 分単位で記録します。データはこの Mac にだけ、365 日間保存されます。";
-"stats.no_usage" = "この日の記録はありません。";
 "stats.export" = "CSV を書き出す";
 "stats.reset" = "統計を消去…";
 "stats.reset_confirm" = "すべての統計を消去しますか？";
@@ -221,17 +213,13 @@
 "action.turn_on" = "オンにする";
 "app.playing" = "再生中";
 "app.not_playing" = "再生していません";
-"detail.volume" = "音量";
 "detail.sound" = "サウンド";
 "detail.also_play_on" = "同時に再生するデバイス";
 "detail.reset_device" = "このデバイスの設定をリセット";
 "summary.delay" = "遅延 %@";
 "settings.page.devices" = "デバイス";
-"settings.page.devices_subtitle" = "デバイスの切り替えと、新しく接続したデバイスの扱いを設定します。";
 "settings.page.apps" = "アプリ";
-"settings.page.apps_subtitle" = "アプリごとのサウンドと、FreeAudio が記憶しているアプリの設定。";
 "settings.page.shortcuts" = "ショートカット";
-"settings.page.shortcuts_subtitle" = "どのアプリを使っていても、キーボードでマイクを操作できます。";
 "settings.startup" = "起動";
 "settings.launch_at_login_hint" = "Mac にログインしたときに FreeAudio を開きます。";
 "settings.switching" = "デバイスの切り替え";
@@ -256,7 +244,6 @@
 "app.hide" = "メニューバーで非表示";
 "app.hide_hint" = "メニューバーのパネルに表示されなくなります。サウンド設定はそのまま適用され、「設定 › アプリ」で調整します。";
 "app.not_running" = "起動していません";
-"settings.apps" = "アプリ";
 "settings.apps_hint" = "アプリを選ぶと、音量、出力デバイス、サウンドを調整できます。";
 "settings.no_apps" = "オーディオを使ったアプリはまだありません。";
 "settings.hidden_apps" = "メニューバーで非表示のアプリ";
@@ -264,14 +251,11 @@
 "settings.no_hidden_apps" = "非表示のアプリはありません。アプリの設定で、またはメニューバーのパネルでアプリを右クリックして非表示にできます。";
 "stats.by_hour" = "時間ごと";
 "stats.hour_readout" = "%1$@　出力 %2$@ · 入力 %3$@";
-"stats.timeline" = "タイムライン";
-"stats.timeline_hint" = "青は再生、紫は録音で、1 分単位です。よく使った 8 個のデバイスとアプリを表示します。";
 "stats.export_week" = "今週（1 分ごと）…";
 "stats.export_all" = "すべて（1 時間ごと）…";
 "hearing.export_week" = "過去 7 日間（1 分ごと）…";
 "hearing.minute_readout" = "%1$@　%2$d dB（最大 %3$d dB）";
 "hearing.threshold_line" = "しきい値 %d dB";
-"hearing.curve_hint" = "5 分ごとの平均音量です。線が途切れているところは聞いていません。1 分ごとの値は CSV で書き出せます。";
 "app_outputs.muted" = "ミュート中のため %@ が聞こえません";
 "app_outputs.silent" = "音量が 0%% のため %@ が聞こえません";
 "app_outputs.apps" = "アプリ";
@@ -279,12 +263,9 @@
 "stats.previous_week" = "前の週";
 "stats.next_week" = "次の週";
 "stats.silent_day" = "再生なし";
-"stats.played_on" = "%@ の再生";
 "stats.fact_recorded" = "録音 %@";
 "stats.fact_volume" = "平均音量 %@";
 "stats.fact_muted" = "ミュート %@";
-"stats.rhythm" = "1 日の流れ";
-"stats.where" = "内訳";
 "stats.apps" = "アプリ";
 "stats.nothing" = "記録なし";
 "stats.records" = "記録";
@@ -293,7 +274,6 @@
 "hearing.estimate" = "聴いている音量を推定";
 "hearing.estimate_hint" = "デフォルトの出力デバイスで再生される音から、耳に届く音量と 1 日の聴取量を推定します。計算はすべてこの Mac の中で行い、録音はしません。";
 "hearing.by_day" = "日ごと";
-"hearing.dose_on" = "%@ の聴取量";
 "hearing.fact_listened" = "聴取 %@";
 "hearing.fact_average" = "平均 %d dB";
 "hearing.fact_loudest" = "最大 %d dB";
@@ -323,16 +303,15 @@
 "hearing.dose_low" = "余裕あり";
 "hearing.dose_near" = "上限に近い";
 "hearing.dose_over" = "上限超過";
-"hearing.now" = "現在";
 "hearing.nothing_now" = "再生中の音はありません";
 "hearing.feel_soft" = "小さめ";
 "hearing.feel_moderate" = "普通";
 "hearing.feel_loud" = "大きめ";
 "hearing.feel_very_loud" = "とても大きい";
+"hearing.dose_of_day" = "1日の上限の %d%%";
 "hearing.dose_today" = "今日の聴取量";
 "hearing.distribution" = "音量の分布";
 "hearing.distribution_readout" = "%1$d dB：%2$@";
-"hearing.distribution_hint" = "音量ごとの時間です。オレンジは %d dB 以上です。";
 
 "shortcuts.microphone" = "マイク";
 "shortcut.toggleMicrophone" = "消音の切り替え";
@@ -359,3 +338,4 @@
 "osd.mic_on" = "マイクをオンにしました";
 "osd.no_mic" = "使えるマイクがありません";
 "osd.mic_locked" = "マイクはロック中です";
+"hearing.curve" = "一日の音量";

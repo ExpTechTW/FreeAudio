@@ -2,16 +2,14 @@ import ServiceManagement
 import SwiftUI
 
 struct GeneralPage: View {
-    @EnvironmentObject private var audio: AudioController
-    @EnvironmentObject private var language: LanguageSettings
+    @Environment(AudioController.self) private var audio
+    @Environment(LanguageSettings.self) private var language
     @State private var launchAtLogin = false
     @State private var loginMessage: String?
 
     var body: some View {
         let needsLogin = audio.state.remembersSound && !launchAtLogin
         Form {
-            PageHeader(page: .general)
-
             Section(L("settings.startup")) {
                 // A closure rather than the method itself: the Swift 6.3 compiler in Xcode 26.6 crashes turning
                 // a method into the setter SwiftUI takes.
@@ -28,14 +26,14 @@ struct GeneralPage: View {
             }
 
             Section {
-                Picker(L("language.title"), selection: $language.language) {
+                Picker(L("language.title"), selection: Bindable(language).language) {
                     ForEach(AppLanguage.allCases) { Text($0.displayName).tag($0) }
                 }
             }
 
             Section(L("settings.permission")) {
                 LabeledContent {
-                    StatusBadge(permission: audio.permission)
+                    PermissionStatus(permission: audio.permission)
                 } label: {
                     Text(L("settings.audio_capture"))
                     Text(L("settings.permission_hint"))
@@ -109,12 +107,10 @@ struct GeneralPage: View {
 }
 
 struct DevicesPage: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
 
     var body: some View {
         Form {
-            PageHeader(page: .devices)
-
             Section(L("settings.switching")) {
                 Toggle(isOn: Binding(get: { audio.state.locksDevices }, set: { audio.setLocksDevices($0) })) {
                     Text(L("settings.lock_devices"))
@@ -163,13 +159,12 @@ struct DevicesPage: View {
 
     private func summary(_ uid: String) -> String {
         let settings = audio.deviceSettings(for: uid)
-        let level = [settings.muted ? L("summary.muted") : nil, settings.volume != 1 ? LF("summary.volume", percent(settings.volume)) : nil]
-        return (level.compactMap { $0 } + [settings.summary].compactMap { $0 }).joined(separator: " · ")
+        return [levelSummary(volume: settings.volume, muted: settings.muted), settings.summary].compactMap(\.self).joined(separator: " · ")
     }
 }
 
 struct AppsPage: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
     @State private var path: [String] = []
 
     var body: some View {
@@ -177,8 +172,6 @@ struct AppsPage: View {
         let shown = apps.filter { !audio.isHidden($0.id) }, hidden = apps.filter { audio.isHidden($0.id) }
         NavigationStack(path: $path) {
             Form {
-                PageHeader(page: .apps)
-
                 Section {
                     Toggle(isOn: Binding(get: { audio.state.perAppEnabled }, set: { audio.setPerAppEnabled($0) })) {
                         Text(L("settings.per_app"))
@@ -189,8 +182,6 @@ struct AppsPage: View {
                 Section {
                     if shown.isEmpty { Text(L("settings.no_apps")).foregroundStyle(.secondary) }
                     ForEach(shown) { AppLink(app: $0) }
-                } header: {
-                    Text(L("settings.apps"))
                 } footer: {
                     Text(L("settings.apps_hint")).font(.caption).foregroundStyle(.secondary)
                 }
@@ -220,15 +211,15 @@ struct AppsPage: View {
 
 /// An app in Settings' list, opening its settings.
 private struct AppLink: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
     let app: AudioApp
 
     var body: some View {
         let settings = audio.settings(for: app)
         NavigationLink(value: app.id) {
             HStack(spacing: 10) {
-                AppIcon(app: app, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
+                AppIcon(icon: app.icon)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(app.name)
                     Text(detail(settings)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -238,53 +229,39 @@ private struct AppLink: View {
 
     private func detail(_ settings: AppAudioSettings) -> String {
         let state = L(app.isPlaying ? "app.playing" : app.processes.isEmpty ? "app.not_running" : "app.not_playing")
-        let level = [settings.muted ? L("summary.muted") : nil, settings.volume != 1 ? LF("summary.volume", percent(settings.volume)) : nil]
-        return ([state] + level.compactMap { $0 } + [settings.summary(deviceName: audio.deviceName(uid:))].compactMap { $0 }).joined(separator: " · ")
+        let level = levelSummary(volume: settings.volume, muted: settings.muted)
+        return [state, level, settings.summary(deviceName: audio.deviceName(uid:))].compactMap(\.self).joined(separator: " · ")
     }
 }
 
 /// One app's settings, pushed from the list.
 private struct AppSettingsPage: View {
-    @EnvironmentObject private var audio: AudioController
+    @Environment(AudioController.self) private var audio
     let id: String
 
     var body: some View {
-        if let app = audio.knownApps.first(where: { $0.id == id }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
-                        AppIcon(app: app, size: 44)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(app.name).font(.title2.bold())
-                            Text(L(app.isPlaying ? "app.playing" : app.processes.isEmpty ? "app.not_running" : "app.not_playing"))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    AppEditor(app: app)
+        if let app = audio.knownApp(id) {
+            Form { AppSections(app: app) }
+                .formStyle(.grouped)
+                .navigationTitle(app.name)
+                .toolbar {
+                    Button(L("action.reset")) { audio.resetSettings(forApp: id) }
+                        .help(L("app.reset"))
+                        .disabled(audio.state.apps[id] == nil)
                 }
-                .frame(maxWidth: 520)
-                .padding(20)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationTitle(app.name)
         }
     }
 }
 
 struct UpdatesPage: View {
-    @EnvironmentObject private var updater: Updater
-    @EnvironmentObject private var language: LanguageSettings
+    @Environment(Updater.self) private var updater
+    @Environment(LanguageSettings.self) private var language
 
     var body: some View {
         Form {
-            PageHeader(page: .updates)
-
             Section {
                 LabeledContent(L("update.current")) {
-                    HStack(spacing: 8) {
-                        Text(updater.build.label).monospacedDigit().textSelection(.enabled)
-                        ReleaseBadge(prerelease: updater.build.isPrerelease)
-                    }
+                    Text("\(updater.build.label) · \(updater.build.kind)").monospacedDigit().textSelection(.enabled)
                 }
                 HStack(spacing: 8) {
                     status
@@ -356,27 +333,21 @@ struct UpdatesPage: View {
 }
 
 struct AboutPage: View {
-    @EnvironmentObject private var updater: Updater
+    @Environment(Updater.self) private var updater
 
     var body: some View {
         Form {
             Section {
-                HStack(spacing: 16) {
+                VStack(spacing: 4) {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
-                        .frame(width: 72, height: 72)
+                        .frame(width: 84, height: 84)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("FreeAudio").font(.title.bold())
-                        Text(L("app.tagline")).foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            Text(LF("settings.version", updater.build.label)).monospacedDigit().textSelection(.enabled)
-                            ReleaseBadge(prerelease: updater.build.isPrerelease)
-                        }
-                        .font(.callout)
-                    }
+                    Text("FreeAudio").font(.title2.weight(.semibold))
+                    Text(updater.build.title).foregroundStyle(.secondary).monospacedDigit().textSelection(.enabled)
                 }
-                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
             }
 
             Section(L("about.links")) {
@@ -406,21 +377,27 @@ struct AboutPage: View {
     }
 }
 
-private struct StatusBadge: View {
+/// Whether macOS lets FreeAudio hear other apps.
+private struct PermissionStatus: View {
     let permission: AudioCapturePermission.Status
 
     var body: some View {
         let (text, symbol, color): (String, String, Color) = switch permission {
-        case .authorized: (L("permission.status_authorized"), "checkmark.circle.fill", .green)
-        case .denied: (L("permission.status_denied"), "xmark.circle.fill", .red)
-        case .notDetermined: (L("permission.status_not_determined"), "questionmark.circle.fill", .orange)
-        case .unknown: (L("permission.status_unknown"), "exclamationmark.circle.fill", .orange)
+        case .authorized: ("permission.status_authorized", "checkmark.circle.fill", .green)
+        case .denied: ("permission.status_denied", "xmark.circle.fill", .red)
+        case .notDetermined: ("permission.status_not_determined", "questionmark.circle.fill", .orange)
+        case .unknown: ("permission.status_unknown", "exclamationmark.circle.fill", .orange)
         }
-        Label(text, systemImage: symbol)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.14)))
+        HStack(spacing: 5) {
+            Image(systemName: symbol).foregroundStyle(color)
+            Text(L(text))
+        }
     }
+}
+
+/// A saved mute and volume, in a few words; `nil` when neither was changed.
+@MainActor
+private func levelSummary(volume: Double, muted: Bool) -> String? {
+    let parts = [muted ? L("summary.muted") : nil, volume != 1 ? LF("summary.volume", percent(volume)) : nil].compactMap(\.self)
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }

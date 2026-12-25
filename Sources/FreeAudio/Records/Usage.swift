@@ -84,7 +84,8 @@ struct UsageSettings: StoredSettings {
 /// When each device and app is in use: a device counts while an app plays to it or records from it. That's what apps
 /// do rather than whether the device is running, which FreeAudio's own rendering keeps it doing.
 @MainActor
-final class UsageStats: ObservableObject {
+@Observable
+final class UsageStats {
     struct Use {
         let source: SourceKey
         let name: String
@@ -111,9 +112,10 @@ final class UsageStats: ObservableObject {
         var id: SourceKey { source }
     }
 
-    @Published private(set) var settings: UsageSettings
-    /// Moves on whenever the numbers do, so what shows them redraws.
-    @Published private(set) var revision = 0
+    private(set) var settings: UsageSettings
+    /// Moves on every few seconds while the numbers do, so what shows them redraws.
+    private var revision = 0
+    @ObservationIgnored private var pace = RedrawPace()
     private let history: History<UsageRecord>
     private let store: HistoryStore?
     private let persists: Bool
@@ -137,26 +139,35 @@ final class UsageStats: ObservableObject {
         guard settings.tracking, !uses.isEmpty, seconds > 0 else { return }
         var records: [SourceKey: UsageRecord] = [:]
         for use in uses {
-            var record = UsageRecord(name: use.name, seconds: seconds, volumeSeconds: use.muted ? 0 : seconds * use.volume, mutedSeconds: use.muted ? seconds : 0)
-            for device in use.devices { record.devices[device, default: 0] += seconds }
+            let record = UsageRecord(
+                name: use.name, seconds: seconds, volumeSeconds: use.muted ? 0 : seconds * use.volume, mutedSeconds: use.muted ? seconds : 0,
+                devices: Dictionary(use.devices.map { ($0, seconds) }, uniquingKeysWith: +)
+            )
             records[use.source, default: UsageRecord()].merge(record)
         }
         history.add(records, at: date)
-        revision &+= 1
+        pace.numbersChanged()
     }
 
-    func day(_ date: Date) -> UsageDay { UsageDay(records: history.day(Day.number(date))) }
+    /// The history, for what's shown: reading it reads `revision` too, so a view that does is drawn again.
+    private var shown: History<UsageRecord> {
+        _ = revision
+        return history
+    }
+
+    func day(_ date: Date) -> UsageDay { UsageDay(records: shown.day(Day.number(date))) }
 
     /// Minutes of output and input in each hour of `date`.
     func hours(_ date: Date) -> [Hour] {
         let day = Day.number(date)
         var output = [Double](repeating: 0, count: 24), input = [Double](repeating: 0, count: 24)
-        for (minute, records) in history.minutes(of: day) {
+        for (minute, records) in shown.minutes(of: day) {
             let hour = (minute - day * 1_440) / 60
             guard (0..<24).contains(hour) else { continue }
             // A minute counts once however many devices were in use.
-            if let seconds = records.filter({ $0.key.kind == .output }).map(\.value.seconds).max() { output[hour] += seconds / 60 }
-            if let seconds = records.filter({ $0.key.kind == .input }).map(\.value.seconds).max() { input[hour] += seconds / 60 }
+            let seconds = { (kind: SourceKey.Kind) in records.reduce(0) { $1.key.kind == kind ? max($0, $1.value.seconds) : $0 } }
+            output[hour] += seconds(.output) / 60
+            input[hour] += seconds(.input) / 60
         }
         return (0..<24).flatMap { [Hour(hour: $0, direction: .output, minutes: output[$0]), Hour(hour: $0, direction: .input, minutes: input[$0])] }
     }
@@ -165,7 +176,7 @@ final class UsageStats: ObservableObject {
     func lanes(_ date: Date, limit: Int = 8) -> [Lane] {
         let day = Day.number(date)
         var minutes: [SourceKey: [Int]] = [:], seconds: [SourceKey: Double] = [:], names: [SourceKey: String] = [:]
-        for (minute, records) in history.minutes(of: day) {
+        for (minute, records) in shown.minutes(of: day) {
             for (key, record) in records where record.seconds >= 1 {
                 minutes[key, default: []].append(minute - day * 1_440)
                 seconds[key, default: 0] += record.seconds
@@ -186,39 +197,27 @@ final class UsageStats: ObservableObject {
     /// Writes what's been counted so far.
     func save() { history.write() }
 
-    /// Called every second: writes a minute that's over.
-    func tick(at date: Date) { history.writeIfOver(at: date) }
+    /// Called every second, or every few while nothing plays: writes a minute that's over.
+    func tick(at date: Date) {
+        history.writeIfOver(at: date)
+        if pace.isDue(at: date) { revision &+= 1 }
+    }
 
     /// A line per source and minute over the week of `date`, or per source and hour over everything kept.
     func csv(week date: Date? = nil) -> String {
-        var lines = ["date,time,kind,id,name,seconds,average_volume_percent,muted_seconds,devices"]
-        let minutes: Range<Int>
-        if let date, let first = Day.week(of: date).first {
+        let minutes = date.flatMap { Day.week(of: $0).first }.map { first in
             let day = Day.number(first)
-            minutes = Day.minutes(of: day).lowerBound..<Day.minutes(of: day + 6).upperBound
-        } else {
-            minutes = 0..<Int.max
+            return Day.minutes(of: day).lowerBound..<Day.minutes(of: day + 6).upperBound
         }
-        var rows = history.stored(minutes)
-        if date == nil {
-            // Minutes add up into hours.
-            var hours: [Int: [SourceKey: UsageRecord]] = [:]
-            for (minute, records) in rows {
-                hours[minute / 60, default: [:]].merge(records) { var total = $0; total.merge($1); return total }
-            }
-            rows = hours.sorted { $0.key < $1.key }.map { ($0.key * 60, $0.value) }
+        return history.csv(
+            "date,time,kind,id,name,seconds,average_volume_percent,muted_seconds,devices", minutes: minutes, seconds: \.seconds
+        ) { key, record in
+            let devices = record.devices.sorted { $0.value > $1.value }.map { "\($0.key.key)=\(Int($0.value.rounded()))" }
+            return [
+                ["output", "input", "app_playing", "app_recording"][key.kind.rawValue], csvField(key.key), csvField(record.name),
+                csvNumber(record.seconds), record.averageVolume.map { csvNumber($0 * 100) } ?? "", csvNumber(record.mutedSeconds),
+                csvField(devices.joined(separator: ";")),
+            ]
         }
-        for (minute, records) in rows {
-            let time = date == nil ? String(format: "%02d:00", minute / 60 % 24) : String(format: "%02d:%02d", minute / 60 % 24, minute % 60)
-            for (key, record) in records.sorted(by: { $0.value.seconds > $1.value.seconds }) {
-                let kind = ["output", "input", "app_playing", "app_recording"][key.kind.rawValue]
-                let devices = record.devices.sorted { $0.value > $1.value }.map { "\($0.key.key)=\(Int($0.value.rounded()))" }.joined(separator: ";")
-                lines.append([
-                    Day.label(minute / 1_440), time, kind, csvField(key.key), csvField(record.name), String(format: "%.0f", record.seconds),
-                    record.averageVolume.map { String(format: "%.0f", $0 * 100) } ?? "", String(format: "%.0f", record.mutedSeconds), csvField(devices),
-                ].joined(separator: ","))
-            }
-        }
-        return lines.joined(separator: "\n") + "\n"
     }
 }

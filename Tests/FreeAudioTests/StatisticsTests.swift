@@ -32,7 +32,7 @@ import Testing
         calendar.firstWeekday = 1
         let date = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 25, hour: 23)))
         let number = Day.number(date, calendar: calendar)
-        #expect(Day.label(number) == "2026-09-25" && Day.hour(date, calendar: calendar) == number * 24 + 23)
+        #expect(Day.label(number) == "2026-09-25" && Day.minute(date, calendar: calendar) / 60 == number * 24 + 23)
         #expect(Day.date(number, calendar: calendar) == calendar.startOfDay(for: date))
         let week = Day.week(of: date, calendar: calendar)
         #expect(week.count == 7 && week.map { Day.label(Day.number($0, calendar: calendar)) }.first == "2026-09-20")
@@ -213,5 +213,23 @@ import Testing
     @Test func consecutiveMinutesMakeRuns() {
         #expect(runs([9, 3, 4, 5, 12, 13]) == [3..<6, 9..<10, 12..<14])
         #expect(runs([]).isEmpty)
+    }
+}
+
+@Suite struct RedrawPaceTests {
+    @Test func redrawsEveryFiveSecondsAndOnlyForNewNumbers() {
+        var pace = RedrawPace()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func due(after seconds: Double, changed: Bool) -> Bool {
+            if changed { pace.numbersChanged() }
+            return pace.isDue(at: start.addingTimeInterval(seconds))
+        }
+        let nothingYet = due(after: 0, changed: false), first = due(after: 0, changed: true), unchanged = due(after: 60, changed: false)
+        #expect(!nothingYet && first && !unchanged)
+        let tooSoon = due(after: 4, changed: true), later = due(after: 5, changed: false)
+        #expect(!tooSoon && later)
+        // Setting the clock back doesn't stop it.
+        let clockSetBack = due(after: -3_600, changed: true)
+        #expect(clockSetBack)
     }
 }

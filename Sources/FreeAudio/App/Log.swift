@@ -12,6 +12,7 @@ enum Log {
     /// Today's folder and this many days before it are kept.
     static let keptDays = 3
 
+    static func write(_ level: Level, _ tag: String, _ message: String) { writer.write(level, tag, message) }
     static func info(_ tag: String, _ message: String) { writer.write(.info, tag, message) }
     static func warn(_ tag: String, _ message: String) { writer.write(.warn, tag, message) }
     static func error(_ tag: String, _ message: String) { writer.write(.error, tag, message) }

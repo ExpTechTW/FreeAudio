@@ -27,6 +27,10 @@ struct BuildInfo: Equatable, Sendable {
     }
 
     static let current = BuildInfo(info: Bundle.main.infoDictionary ?? [:])
+
+    /// "版本 26w39a · 測試版", in the interface language.
+    var title: String { LF("settings.version", label) + " · " + kind }
+    var kind: String { L(isPrerelease ? "update.kind_prerelease" : "update.kind_release") }
 }
 
 /// A GitHub release, as the REST API lists it.
@@ -98,7 +102,9 @@ enum UpdateCheck {
     }
 }
 
-struct UpdatePreferences: Codable, Equatable, Sendable {
+struct UpdatePreferences: StoredSettings, Sendable {
+    static let key = "FreeAudio.update.v1"
+
     var checksAutomatically = true
     /// Nil follows the running build: a snapshot updates to snapshots, a release to releases.
     var channel: UpdateChannel?
@@ -111,23 +117,10 @@ struct UpdatePreferences: Codable, Equatable, Sendable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        checksAutomatically = try container.decodeIfPresent(Bool.self, forKey: .checksAutomatically) ?? true
+        try container.update(&checksAutomatically, .checksAutomatically)
         channel = try container.decodeIfPresent(UpdateChannel.self, forKey: .channel)
-        announcedCode = try container.decodeIfPresent(Int.self, forKey: .announcedCode) ?? 0
+        try container.update(&announcedCode, .announcedCode)
         lastAnnouncement = try container.decodeIfPresent(Date.self, forKey: .lastAnnouncement)
         lastCheck = try container.decodeIfPresent(Date.self, forKey: .lastCheck)
-    }
-
-    private static let key = "FreeAudio.update.v1"
-
-    static func load() -> UpdatePreferences {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let preferences = try? JSONDecoder().decode(UpdatePreferences.self, from: data) else { return UpdatePreferences() }
-        return preferences
-    }
-
-    func save() {
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        UserDefaults.standard.set(data, forKey: Self.key)
     }
 }

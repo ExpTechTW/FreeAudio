@@ -3,8 +3,8 @@ import CoreAudio
 import Foundation
 import IOKit.ps
 
-enum DeviceDirection: Sendable {
-    case input, output
+enum DeviceDirection: CaseIterable, Sendable {
+    case output, input
 
     var scope: AudioObjectPropertyScope {
         self == .input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput
@@ -12,6 +12,9 @@ enum DeviceDirection: Sendable {
 
     /// Stable name for saved settings.
     var key: String { self == .input ? "input" : "output" }
+
+    /// For the log, which is in Chinese.
+    var logName: String { self == .input ? "輸入" : "輸出" }
 }
 
 struct AudioDevice: Identifiable, Hashable, Sendable {
@@ -36,6 +39,9 @@ struct DeviceLevelState: Equatable, Sendable {
     var muted: Bool
     /// Whether the slider can change it: the device has a volume control, or FreeAudio sets the level itself.
     var adjustable: Bool
+
+    /// Nothing can be heard from it, or through it.
+    var isSilent: Bool { muted || volume <= 0.001 }
 }
 
 enum AudioDevices {

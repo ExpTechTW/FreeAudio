@@ -116,6 +116,18 @@ struct AppAudioSettings: Codable, Equatable, Sendable {
     var needsProcessing: Bool { muted || volume != 1 || balance != 0 || eq.isActive || channels != .stereo || leveling }
     var isDefault: Bool { self == AppAudioSettings() }
 
+    /// What decides the routes the app needs, besides where it plays.
+    struct Routing: Equatable {
+        let outputUID: String?
+        let extras: [String]
+        let excluded: Bool
+        let processed: Bool
+    }
+
+    var routing: Routing {
+        Routing(outputUID: outputUID, extras: multiOutput ? extraOutputUIDs : [], excluded: excludeFromGlobal, processed: needsProcessing)
+    }
+
     var stage: StageSetup {
         let gain = muted ? 0 : volume, sides = balance.balanceGains
         return StageSetup(gainLeft: gain * sides.left, gainRight: gain * sides.right, eq: eq, channels: channels, leveling: leveling)
@@ -202,7 +214,9 @@ struct DeviceLevel: Codable, Equatable, Sendable {
     var muted: Bool
 }
 
-struct PersistedState: Codable, Equatable {
+struct PersistedState: StoredSettings {
+    static let key = "FreeAudio.state.v1"
+
     /// Puts back the devices, volumes and mutes below when FreeAudio starts.
     var remembersSound = true
     /// Uses only the chosen devices: new devices don't take over, and a missing one is never replaced.
@@ -237,8 +251,6 @@ struct PersistedState: Codable, Equatable {
     var devices: [String: DeviceAudioSettings] = [:]
     var deviceNames: [String: String] = [:]
 
-    private static let key = "FreeAudio.state.v1"
-
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -263,11 +275,17 @@ struct PersistedState: Codable, Equatable {
         try container.update(&devices, .devices)
         try container.update(&deviceNames, .deviceNames)
     }
+}
 
-    static func load() -> PersistedState {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let state = try? JSONDecoder().decode(PersistedState.self, from: data) else { return PersistedState() }
-        return state
+/// Settings kept as JSON in the user defaults.
+protocol StoredSettings: Codable, Equatable {
+    init()
+    static var key: String { get }
+}
+
+extension StoredSettings {
+    static func load() -> Self {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
     }
 
     func save() {

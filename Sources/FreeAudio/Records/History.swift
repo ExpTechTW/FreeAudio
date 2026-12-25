@@ -1,9 +1,8 @@
 import Foundation
 import SQLite3
 
-/// Local calendar days, hours and minutes as plain numbers, which key every history: a day counts from 1970-01-01 of
-/// the Gregorian calendar, an hour is its day × 24 + the hour of the day, and a minute its hour × 60 + the minute, all
-/// in the Mac's time zone.
+/// Local calendar days and minutes as plain numbers, which key every history: a day counts from 1970-01-01 of the
+/// Gregorian calendar, and a minute is its day × 1 440 + the minute of the day, both in the Mac's time zone.
 enum Day {
     static let gregorian: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -17,12 +16,10 @@ enum Day {
         return civilDays(year: parts.year ?? 1970, month: parts.month ?? 1, day: parts.day ?? 1)
     }
 
-    static func hour(_ date: Date, calendar: Calendar = gregorian) -> Int {
-        number(date, calendar: calendar) * 24 + calendar.component(.hour, from: date)
-    }
-
     static func minute(_ date: Date, calendar: Calendar = gregorian) -> Int {
-        hour(date, calendar: calendar) * 60 + calendar.component(.minute, from: date)
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let day = civilDays(year: parts.year ?? 1970, month: parts.month ?? 1, day: parts.day ?? 1)
+        return (day * 24 + (parts.hour ?? 0)) * 60 + (parts.minute ?? 0)
     }
 
     /// The minutes of day `number`.
@@ -227,6 +224,13 @@ protocol HistoryRecord: Sendable {
     static func unpack(_ unpacker: inout Unpacker, source: (Int) -> SourceKey?) -> Self?
 }
 
+extension Dictionary where Key == SourceKey, Value: HistoryRecord {
+    /// Adds each of `other`'s records to the one here for the same source.
+    mutating func add(_ other: Self) {
+        for (key, record) in other { self[key, default: Value()].merge(record) }
+    }
+}
+
 /// Sources by the small number rows refer to them by.
 private struct Sources {
     var byID: [Int: (key: SourceKey, name: String)] = [:]
@@ -361,7 +365,7 @@ final class HistoryStore: @unchecked Sendable {
         } else {
             records = Self.read(Record.self, minutes: minute..<minute + 1, from: writer, sources: &writerSources).first?.records ?? [:]
         }
-        for (key, record) in added { records[key, default: Record()].merge(record) }
+        records.add(added)
         open[Record.table] = (minute, records)
 
         writer.execute("BEGIN")
@@ -446,7 +450,7 @@ final class History<Record: HistoryRecord> {
         today = Day.number(now)
         for (minute, records) in store?.records(Record.self, minutes: Day.minutes(of: today)) ?? [] {
             todayMinutes[minute] = records
-            for (key, record) in records { todayTotals[key, default: Record()].merge(record) }
+            todayTotals.add(records)
         }
         store?.prune(before: Day.minutes(of: today - HistoryStore.keptDays).lowerBound)
     }
@@ -456,7 +460,7 @@ final class History<Record: HistoryRecord> {
         if let pendingMinute, pendingMinute != minute { write() }
         startDay(minute / 1_440)
         pendingMinute = minute
-        for (key, record) in records { pending[key, default: Record()].merge(record) }
+        pending.add(records)
     }
 
     /// Writes the minute being counted once it's over, also when nothing came after it.
@@ -469,8 +473,8 @@ final class History<Record: HistoryRecord> {
         guard let minute = pendingMinute, !pending.isEmpty else { return }
         store?.add(pending, minute: minute)
         if minute / 1_440 == today {
-            todayMinutes[minute, default: [:]].merge(pending) { var total = $0; total.merge($1); return total }
-            for (key, record) in pending { todayTotals[key, default: Record()].merge(record) }
+            todayMinutes[minute, default: [:]].add(pending)
+            todayTotals.add(pending)
         } else {
             // Written for another day, e.g. after the clock went back: read that day again when it's next shown.
             totals[minute / 1_440] = nil
@@ -483,14 +487,13 @@ final class History<Record: HistoryRecord> {
     /// Every source's totals for day `number`.
     func day(_ number: Int) -> [SourceKey: Record] {
         if number == today {
-            guard let pendingMinute, pendingMinute / 1_440 == today else { return todayTotals }
-            return todayTotals.merging(pending) { var total = $0; total.merge($1); return total }
+            var totals = todayTotals
+            if let pendingMinute, pendingMinute / 1_440 == today { totals.add(pending) }
+            return totals
         }
         if let cached = totals[number] { return cached }
         var sum: [SourceKey: Record] = [:]
-        for (_, records) in minutes(of: number) {
-            for (key, record) in records { sum[key, default: Record()].merge(record) }
-        }
+        for (_, records) in minutes(of: number) { sum.add(records) }
         totals[number] = sum
         return sum
     }
@@ -499,7 +502,7 @@ final class History<Record: HistoryRecord> {
     func minutes(of number: Int) -> Minutes {
         if number == today {
             var minutes = todayMinutes
-            if let pendingMinute, pendingMinute / 1_440 == today { minutes[pendingMinute, default: [:]].merge(pending) { var total = $0; total.merge($1); return total } }
+            if let pendingMinute, pendingMinute / 1_440 == today { minutes[pendingMinute, default: [:]].add(pending) }
             return minutes.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         }
         if let shownMinutes, shownMinutes.day == number { return shownMinutes.minutes }
@@ -515,6 +518,26 @@ final class History<Record: HistoryRecord> {
         guard let store else { return self.minutes(of: today).filter { minutes.contains($0.minute) } }
         store.waitForWrites()
         return store.records(Record.self, minutes: minutes)
+    }
+
+    /// `header`, then a line per source and minute of `minutes`, or per source and hour over everything kept. Each line
+    /// starts with the date and time, then `fields`; sources with the most `seconds` come first.
+    func csv(_ header: String, minutes: Range<Int>?, seconds: (Record) -> Double, fields: (SourceKey, Record) -> [String]) -> String {
+        var rows = stored(minutes ?? 0..<Int.max)
+        if minutes == nil {
+            // Minutes add up into hours.
+            var hours: [Int: [SourceKey: Record]] = [:]
+            for (minute, records) in rows { hours[minute / 60, default: [:]].add(records) }
+            rows = hours.sorted { $0.key < $1.key }.map { ($0.key * 60, $0.value) }
+        }
+        var lines = [header]
+        for (minute, records) in rows {
+            let time = String(format: "%02d:%02d", minute / 60 % 24, minute % 60)
+            for (key, record) in records.sorted(by: { seconds($0.value) > seconds($1.value) }) {
+                lines.append(([Day.label(minute / 1_440), time] + fields(key, record)).joined(separator: ","))
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     func removeAll() {
@@ -552,24 +575,26 @@ func runs(_ minutes: [Int]) -> [Range<Int>] {
     return runs
 }
 
-/// Settings kept as JSON in the user defaults.
-protocol StoredSettings: Codable, Equatable {
-    init()
-    static var key: String { get }
-}
-
-extension StoredSettings {
-    static func load() -> Self {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
-    }
-
-    func save() {
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        UserDefaults.standard.set(data, forKey: Self.key)
-    }
-}
-
 /// Text for a CSV cell.
 func csvField(_ text: String) -> String {
     text.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) ? "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : text
+}
+
+/// A record's number, for a CSV cell.
+func csvNumber(_ value: Double, decimals: Int = 0) -> String { String(format: "%.\(decimals)f", value) }
+
+/// Tells what's shown to redraw every few seconds while numbers come in every second: charts are costly to draw.
+struct RedrawPace {
+    private var changed = false
+    private var lastRedraw = Date.distantPast
+
+    mutating func numbersChanged() { changed = true }
+
+    /// Whether to redraw now.
+    mutating func isDue(at date: Date) -> Bool {
+        guard changed, abs(date.timeIntervalSince(lastRedraw)) >= 5 else { return false }
+        changed = false
+        lastRedraw = date
+        return true
+    }
 }

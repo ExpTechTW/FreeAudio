@@ -33,25 +33,24 @@
 "guard.unknown_device" = "所選裝置";
 "guard.switch_back" = "改回「%@」";
 "guard.locked_title" = "已鎖定「%@」";
-"guard.locked_output" = "系統把輸出切換到這個裝置，FreeAudio 跟著切換，但將它靜音，不會發出聲音；你選擇的是「%@」。";
-"guard.locked_input" = "系統把麥克風切換到這個裝置，FreeAudio 跟著切換，但將它靜音，不會收音；你選擇的是「%@」。";
+"guard.locked_output" = "系統切換到這個裝置，FreeAudio 已將它靜音。你選擇的是「%@」。";
+"guard.locked_input" = "系統切換到這個麥克風，FreeAudio 已將它靜音。你選擇的是「%@」。";
 "guard.unlock" = "解鎖並使用";
 "guard.unlock_use" = "解鎖並使用「%@」";
 "guard.ok" = "好";
 "guard.app_missing" = "找不到「%@」，這個 App 的聲音已停用";
 
-
-"tray.app_volume" = "按應用音量";
-"tray.no_playing_apps" = "目前沒有正在播放音訊的應用程式";
+"tray.app_volume" = "App 音量";
+"tray.no_playing_apps" = "目前沒有 App 在播放聲音";
 "conflict.warning" = "%@ 也在處理其他 App 的音訊。同時執行會讓聲音重複或互相干擾，建議先結束它。";
 
 "app.output_device" = "輸出裝置";
 "app.exclude_global" = "從全局多輸出中排除";
-"app.reset" = "重置此應用程式的設定";
+"app.reset" = "重置此 App 的設定";
 
 "balance.left" = "左";
 "balance.right" = "右";
-"balance.help" = "左右聲道平衡";
+"balance.help" = "左右平衡";
 
 "eq.title" = "等化器";
 "eq.preset" = "預設集";
@@ -91,7 +90,6 @@
 "permission.status_not_determined" = "尚未允許";
 "permission.status_unknown" = "無法確認";
 
-"app.tagline" = "按應用程式調整音量、輸出與等化器";
 "settings.launch_at_login" = "登入時啟動";
 "settings.login_needs_approval" = "請在「系統設定 > 一般 > 登入項目」中允許 FreeAudio。";
 "settings.remember_sound" = "重新開機後恢復聲音設定";
@@ -105,8 +103,8 @@
 "settings.new_devices_silent_hint" = "第一次連接的喇叭或麥克風會先設為 0% 並靜音，避免意外發出聲音或收音。";
 "settings.permission" = "權限";
 "settings.audio_capture" = "系統錄音";
-"settings.permission_hint" = "FreeAudio 只在你調整應用程式的音量、輸出或等化器時處理它的聲音，音訊不會被儲存或傳送。";
-"settings.reset_all_apps" = "重置所有應用程式";
+"settings.permission_hint" = "FreeAudio 只在你調整 App 的音量、輸出或等化器時處理它的聲音，音訊不會被儲存或傳送。";
+"settings.reset_all_apps" = "重置所有 App";
 "settings.saved_devices" = "已儲存的裝置設定";
 "settings.version" = "版本 %@";
 
@@ -114,7 +112,7 @@
 "summary.volume" = "音量 %@";
 "summary.output" = "輸出到 %@";
 "summary.balance" = "平衡 %@";
-"summary.eq" = "均衡器：%@";
+"summary.eq" = "等化器：%@";
 "summary.multi" = "多輸出";
 "summary.excluded" = "不鏡像";
 
@@ -161,15 +159,10 @@
 "a11y.device_processing" = "「%@」的音效處理";
 
 "settings.page.general" = "一般";
-"settings.page.general_subtitle" = "語言、登入時啟動、裝置與權限。";
 "settings.page.statistics" = "統計";
-"settings.page.statistics_subtitle" = "你在什麼時候、用哪些裝置和 App 聽了多久。";
 "settings.page.hearing" = "聽覺";
-"settings.page.hearing_subtitle" = "推算傳到耳朵的音量與每日劑量，照顧你的聽力。";
 "settings.page.updates" = "軟體更新";
-"settings.page.updates_subtitle" = "從 GitHub 取得經 Apple 公證的新版本。";
 "settings.page.about" = "關於";
-"settings.page.about_subtitle" = "版本、原始碼與授權。";
 "about.links" = "連結";
 "about.github" = "在 GitHub 查看原始碼";
 "about.changelog" = "更新日誌";
@@ -183,7 +176,6 @@
 "stats.devices" = "裝置";
 "stats.tracking" = "記錄使用情形";
 "stats.tracking_hint" = "每分鐘記錄每個裝置與 App 播放或錄音的時間、音量、靜音與使用的裝置。資料只存在這台 Mac 上，保留 365 天。";
-"stats.no_usage" = "這天沒有使用紀錄。";
 "stats.export" = "匯出 CSV";
 "stats.reset" = "清除統計…";
 "stats.reset_confirm" = "要清除所有統計嗎？";
@@ -217,28 +209,24 @@
 "correction.invalid" = "讀不到參數等化器設定，請使用 AutoEq 的 ParametricEQ.txt。";
 
 "tray.back" = "返回";
-"tray.per_app_off" = "按應用音量已關閉。";
+"tray.per_app_off" = "個別調整 App 的功能已關閉。";
 "action.turn_on" = "開啟";
 "app.playing" = "正在播放";
 "app.not_playing" = "目前沒有播放";
-"detail.volume" = "音量";
 "detail.sound" = "聲音";
 "detail.also_play_on" = "同時在這些裝置播放";
 "detail.reset_device" = "重置此裝置的設定";
 "summary.delay" = "延遲 %@";
 "settings.page.devices" = "裝置";
-"settings.page.devices_subtitle" = "選擇 FreeAudio 怎麼處理裝置的切換與新接上的裝置。";
 "settings.page.apps" = "App";
-"settings.page.apps_subtitle" = "按應用調整聲音，以及 FreeAudio 記住的 App 設定。";
 "settings.page.shortcuts" = "快捷鍵";
-"settings.page.shortcuts_subtitle" = "在任何 App 裡都能用鍵盤控制麥克風。";
 "settings.startup" = "啟動";
 "settings.launch_at_login_hint" = "登入 Mac 時自動打開 FreeAudio。";
 "settings.switching" = "切換裝置";
 "settings.new_devices" = "新裝置";
 "settings.no_saved_devices" = "還沒有調整過任何輸出裝置的聲音。";
 "settings.saved_devices_hint" = "在選單列面板中，按輸出裝置旁的 › 調整等化器、平衡與其他聲音設定。";
-"settings.per_app" = "按應用調整聲音";
+"settings.per_app" = "個別調整 App 的聲音";
 "settings.per_app_hint" = "讓每個 App 有自己的音量、輸出裝置與聲音設定。關閉時所有聲音都直接送到裝置。";
 "settings.rescan" = "重新掃描";
 "settings.rescan_hint" = "聲音沒有照設定處理時，重新讀取裝置與 App，並重建所有處理。";
@@ -256,7 +244,6 @@
 "app.hide" = "在選單列隱藏";
 "app.hide_hint" = "隱藏後不會出現在選單列面板；聲音設定照常套用，只能在「設定 › App」調整。";
 "app.not_running" = "未執行";
-"settings.apps" = "App";
 "settings.apps_hint" = "選一個 App，調整它的音量、輸出裝置與聲音。";
 "settings.no_apps" = "還沒有使用過音訊的 App。";
 "settings.hidden_apps" = "在選單列隱藏的 App";
@@ -264,14 +251,11 @@
 "settings.no_hidden_apps" = "沒有隱藏的 App。在 App 的設定中，或在選單列面板的 App 上按右鍵可以隱藏。";
 "stats.by_hour" = "每小時";
 "stats.hour_readout" = "%1$@　輸出 %2$@ · 輸入 %3$@";
-"stats.timeline" = "時間軸";
-"stats.timeline_hint" = "藍色是播放、紫色是錄音，精確到分鐘；列出用得最多的 8 個裝置與 App。";
 "stats.export_week" = "本週，每分鐘…";
 "stats.export_all" = "全部，每小時…";
 "hearing.export_week" = "最近 7 天，每分鐘…";
 "hearing.minute_readout" = "%1$@　%2$d dB（最大 %3$d dB）";
 "hearing.threshold_line" = "門檻 %d dB";
-"hearing.curve_hint" = "每 5 分鐘的平均音量；線斷開的地方沒有在聽。每分鐘的數值可以匯出 CSV。";
 "app_outputs.muted" = "已靜音，%@ 聽不到";
 "app_outputs.silent" = "音量是 0%%，%@ 聽不到";
 "app_outputs.apps" = "App";
@@ -279,12 +263,9 @@
 "stats.previous_week" = "上一週";
 "stats.next_week" = "下一週";
 "stats.silent_day" = "沒有播放";
-"stats.played_on" = "%@ 播放了";
 "stats.fact_recorded" = "錄音 %@";
 "stats.fact_volume" = "平均音量 %@";
 "stats.fact_muted" = "靜音 %@";
-"stats.rhythm" = "一天的節奏";
-"stats.where" = "去向";
 "stats.apps" = "App";
 "stats.nothing" = "沒有紀錄";
 "stats.records" = "紀錄";
@@ -293,7 +274,6 @@
 "hearing.estimate" = "估算聆聽音量";
 "hearing.estimate_hint" = "分析預設輸出裝置播放的聲音，推算傳到耳朵的音量與每日劑量。全部在這台 Mac 上計算，不會錄音。";
 "hearing.by_day" = "每一天";
-"hearing.dose_on" = "%@ 的劑量";
 "hearing.fact_listened" = "聆聽 %@";
 "hearing.fact_average" = "平均 %d dB";
 "hearing.fact_loudest" = "最大 %d dB";
@@ -323,16 +303,15 @@
 "hearing.dose_low" = "安全範圍內";
 "hearing.dose_near" = "接近上限";
 "hearing.dose_over" = "超過上限";
-"hearing.now" = "現在";
 "hearing.nothing_now" = "目前沒有聲音";
 "hearing.feel_soft" = "輕柔";
 "hearing.feel_moderate" = "適中";
 "hearing.feel_loud" = "偏大";
 "hearing.feel_very_loud" = "很大聲";
+"hearing.dose_of_day" = "每日劑量 %d%%";
 "hearing.dose_today" = "今日劑量";
 "hearing.distribution" = "音量分布";
 "hearing.distribution_readout" = "%1$d dB：%2$@";
-"hearing.distribution_hint" = "每個音量聽了多久；橘色是 %d dB 以上。";
 
 "shortcuts.microphone" = "麥克風";
 "shortcut.toggleMicrophone" = "切換靜音";
@@ -359,3 +338,4 @@
 "osd.mic_on" = "麥克風已開啟";
 "osd.no_mic" = "沒有可用的麥克風";
 "osd.mic_locked" = "麥克風已鎖定";
+"hearing.curve" = "一天的音量";

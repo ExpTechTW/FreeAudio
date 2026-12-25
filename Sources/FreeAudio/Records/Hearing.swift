@@ -171,7 +171,8 @@ struct HearingSettings: StoredSettings {
 
 /// Keeps the estimated level and each day's exposure, and warns about loud listening.
 @MainActor
-final class HearingMonitor: ObservableObject {
+@Observable
+final class HearingMonitor {
     /// What's playing now.
     struct Live: Equatable {
         /// dB SPL, `nil` while nothing is heard.
@@ -181,19 +182,20 @@ final class HearingMonitor: ObservableObject {
         var volume: Double
     }
 
-    @Published private(set) var settings: HearingSettings
-    @Published private(set) var live: Live?
+    private(set) var settings: HearingSettings
+    private(set) var live: Live?
     /// The last minute's levels, a second each, oldest first; `nil` where nothing was heard.
-    @Published private(set) var lastMinute: [Double?] = []
-    /// Moves on whenever the numbers do, so what shows them redraws.
-    @Published private(set) var revision = 0
+    private(set) var lastMinute: [Double?] = []
+    /// Moves on every few seconds while the numbers do, so what shows them redraws.
+    private var revision = 0
+    @ObservationIgnored private var pace = RedrawPace()
     /// Called when monitoring is switched on or off, which adds or removes the meter.
-    var onMonitoringChange: (() -> Void)?
+    @ObservationIgnored var onMonitoringChange: (() -> Void)?
     private let history: History<HearingRecord>
     private let persists: Bool
     /// The last `settings.alertDelay` seconds, silence included, for the alert's running level.
-    private var recent: [(seconds: Double, energy: Double)] = []
-    private var alertArmed = true
+    @ObservationIgnored private var recent: [(seconds: Double, energy: Double)] = []
+    @ObservationIgnored private var alertArmed = true
 
     init(store: HistoryStore?) {
         persists = store != nil
@@ -216,9 +218,15 @@ final class HearingMonitor: ObservableObject {
 
     func calibration(for uid: String) -> Double { settings.calibration[uid] ?? 0 }
 
+    /// The history, for what's shown: reading it reads `revision` too, so a view that does is drawn again.
+    private var shown: History<HearingRecord> {
+        _ = revision
+        return history
+    }
+
     /// Every output device's listening on `date`, together.
     func day(_ date: Date) -> HearingTally {
-        history.day(Day.number(date)).values.reduce(into: HearingTally()) { $0.merge($1.tally) }
+        shown.day(Day.number(date)).values.reduce(into: HearingTally()) { $0.merge($1.tally) }
     }
 
     /// Adds what the meter measured over the last `seconds`. `meanSquare` is `nil` when there was nothing to measure.
@@ -232,12 +240,12 @@ final class HearingMonitor: ObservableObject {
         let now = Live(level: level, device: device.name, kind: device.kind, volume: muted ? 0 : volume)
         if now != live { live = now }
         guard seconds > 0 else { return }
-        lastMinute = Array((lastMinute + [level]).suffix(60))
+        lastMinute = (lastMinute + Array(repeating: level, count: max(1, Int(seconds.rounded())))).suffix(60)
         if let level {
             var record = HearingRecord(name: device.name)
             record.tally.add(level: level, seconds: seconds, offset: offset)
             history.add([SourceKey(kind: .output, key: device.uid): record], at: date)
-            revision &+= 1
+            pace.numbersChanged()
         }
         checkLoudness(level: level, seconds: seconds, device: device.name)
     }
@@ -267,7 +275,7 @@ final class HearingMonitor: ObservableObject {
     }
 
     /// Shows the week's summary at the chosen hour, once.
-    func checkWeeklySummary(at date: Date, calendar: Calendar = .current) {
+    private func checkWeeklySummary(at date: Date, calendar: Calendar = .current) {
         guard settings.monitoring, settings.weeklySummary else { return }
         let parts = calendar.dateComponents([.weekday, .hour], from: date)
         guard parts.weekday == settings.summaryWeekday, parts.hour == settings.summaryHour,
@@ -292,15 +300,19 @@ final class HearingMonitor: ObservableObject {
     /// Writes what's been measured so far.
     func save() { history.write() }
 
-    /// Called every second: writes a minute that's over.
-    func tick(at date: Date) { history.writeIfOver(at: date) }
+    /// Called every second, or every few while nothing plays: writes a minute that's over.
+    func tick(at date: Date) {
+        history.writeIfOver(at: date)
+        if pace.isDue(at: date) { revision &+= 1 }
+        checkWeeklySummary(at: date)
+    }
 
     /// The equivalent level and the loudest second of each `span` minutes of `date` with sound, for its curve; a whole
     /// day minute by minute is more than a chart can show.
     func minutes(_ date: Date, span: Int = 5) -> [(minute: Int, level: Double, peak: Double)] {
         let day = Day.number(date)
         var spans: [Int: HearingTally] = [:]
-        for (minute, records) in history.minutes(of: day) {
+        for (minute, records) in shown.minutes(of: day) {
             for record in records.values { spans[(minute - day * 1_440) / span * span, default: HearingTally()].merge(record.tally) }
         }
         return spans.sorted { $0.key < $1.key }.compactMap { start, tally in tally.average.map { (start, $0, tally.peak) } }
@@ -309,36 +321,21 @@ final class HearingMonitor: ObservableObject {
     /// A line per output device and minute over the last 7 days up to `date`, or per device and hour over everything
     /// kept.
     func csv(week date: Date? = nil) -> String {
-        var lines = ["date,time,device,name,monitored_seconds,average_db,peak_db,daily_dose_percent,audio_dbfs,seconds_80_85,seconds_85_90,seconds_90_up"]
-        let minutes: Range<Int>
-        if let date {
+        let minutes = date.map { date in
             let day = Day.number(date)
-            minutes = Day.minutes(of: day - 6).lowerBound..<Day.minutes(of: day).upperBound
-        } else {
-            minutes = 0..<Int.max
+            return Day.minutes(of: day - 6).lowerBound..<Day.minutes(of: day).upperBound
         }
-        var rows = history.stored(minutes)
-        if date == nil {
-            var hours: [Int: [SourceKey: HearingRecord]] = [:]
-            for (minute, records) in rows {
-                hours[minute / 60, default: [:]].merge(records) { var total = $0; total.merge($1); return total }
-            }
-            rows = hours.sorted { $0.key < $1.key }.map { ($0.key * 60, $0.value) }
+        return history.csv(
+            "date,time,device,name,monitored_seconds,average_db,peak_db,daily_dose_percent,audio_dbfs,seconds_80_85,seconds_85_90,seconds_90_up",
+            minutes: minutes, seconds: \.tally.monitored
+        ) { key, record in
+            let tally = record.tally, average = tally.average
+            return [
+                csvField(key.key), csvField(record.name), csvNumber(tally.monitored), average.map { csvNumber($0, decimals: 1) } ?? "",
+                csvNumber(tally.peak, decimals: 1), csvNumber(tally.dose, decimals: 3),
+                average.flatMap { average in tally.offset.map { csvNumber(average - $0, decimals: 1) } } ?? "",
+                csvNumber(tally.seconds(from: 80, below: 85)), csvNumber(tally.seconds(from: 85, below: 90)), csvNumber(tally.seconds(from: 90)),
+            ]
         }
-        for (minute, records) in rows {
-            let time = date == nil ? String(format: "%02d:00", minute / 60 % 24) : String(format: "%02d:%02d", minute / 60 % 24, minute % 60)
-            for (key, record) in records.sorted(by: { $0.value.tally.monitored > $1.value.tally.monitored }) {
-                let tally = record.tally
-                let audio = tally.average.flatMap { average in tally.offset.map { String(format: "%.1f", average - $0) } }
-                lines.append([
-                    Day.label(minute / 1_440), time, csvField(key.key), csvField(record.name),
-                    String(format: "%.0f", tally.monitored), tally.average.map { String(format: "%.1f", $0) } ?? "",
-                    String(format: "%.1f", tally.peak), String(format: "%.3f", tally.dose), audio ?? "",
-                    String(format: "%.0f", tally.seconds(from: 80, below: 85)), String(format: "%.0f", tally.seconds(from: 85, below: 90)),
-                    String(format: "%.0f", tally.seconds(from: 90)),
-                ].joined(separator: ","))
-            }
-        }
-        return lines.joined(separator: "\n") + "\n"
     }
 }

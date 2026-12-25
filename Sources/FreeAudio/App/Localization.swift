@@ -1,5 +1,5 @@
-import Combine
 import Foundation
+import Observation
 import os
 
 /// Languages the interface can be shown in. FreeAudio follows the system unless one is chosen in the app.
@@ -71,10 +71,11 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Publishes the interface language so open windows redraw when it changes.
+/// The interface language, which open windows redraw for when it changes.
 @MainActor
-final class LanguageSettings: ObservableObject {
-    @Published var language: AppLanguage {
+@Observable
+final class LanguageSettings {
+    var language: AppLanguage {
         didSet {
             guard language != oldValue else { return }
             language.apply()
@@ -127,13 +128,23 @@ func activeLocale() -> Locale {
     activeTable.withLock { $0.locale }
 }
 
+@MainActor private var durationFormatters: [String: DateComponentsFormatter] = [:]
+
 /// "45 sec", "12 min", "2 hr, 5 min", in the interface language.
+@MainActor
 func durationText(_ seconds: Double) -> String {
-    let formatter = DateComponentsFormatter()
-    formatter.unitsStyle = .short
-    formatter.allowedUnits = seconds < 60 ? [.second] : seconds < 3_600 ? [.minute] : [.hour, .minute]
-    var calendar = Calendar.current
-    calendar.locale = activeLocale()
-    formatter.calendar = calendar
+    let units: NSCalendar.Unit = seconds < 60 ? [.second] : seconds < 3_600 ? [.minute] : [.hour, .minute]
+    let locale = activeLocale()
+    let key = "\(locale.identifier) \(units.rawValue)"
+    let formatter = durationFormatters[key] ?? {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .short
+        formatter.allowedUnits = units
+        var calendar = Calendar.current
+        calendar.locale = locale
+        formatter.calendar = calendar
+        return formatter
+    }()
+    durationFormatters[key] = formatter
     return formatter.string(from: max(seconds, 0).rounded()) ?? "\(Int(seconds))s"
 }

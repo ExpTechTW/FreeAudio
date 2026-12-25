@@ -9,7 +9,8 @@ import Security
 /// A download is only installed if its code signature is valid and comes from the same team as this copy's, so a
 /// swapped release asset can't get in. The new copy takes this one's place and opens once this one has quit.
 @MainActor
-final class Updater: ObservableObject {
+@Observable
+final class Updater {
     enum Phase: Equatable {
         case idle
         case checking
@@ -19,18 +20,18 @@ final class Updater: ObservableObject {
         case failed(UpdateFailure)
     }
 
-    @Published private(set) var phase = Phase.idle
+    private(set) var phase = Phase.idle
     /// A newer build in the chosen channel, found by the last check.
-    @Published private(set) var available: Release?
-    @Published private(set) var preferences = UpdatePreferences.load()
+    private(set) var available: Release?
+    private(set) var preferences = UpdatePreferences.load()
 
     let build = BuildInfo.current
     private let appURL = Bundle.main.bundleURL.resolvingSymlinksInPath()
     private let team = UpdateInstaller.signingTeam()
-    private var timer: Timer?
-    private var panel: WarningPanel?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var panel: WarningPanel?
     /// Stops a check that was overtaken (by another check, or an install) from reporting.
-    private var generation = 0
+    @ObservationIgnored private var generation = 0
 
     /// A snapshot is published with every push to main, and a menu bar app can run for weeks.
     private static let checkInterval: TimeInterval = 6 * 3600
@@ -39,18 +40,10 @@ final class Updater: ObservableObject {
 
     var channel: UpdateChannel { preferences.channel ?? (build.isPrerelease ? .prerelease : .release) }
 
-    var isBusy: Bool {
-        switch phase {
-        case .checking, .downloading, .installing: true
-        case .idle, .upToDate, .failed: false
-        }
-    }
+    var isBusy: Bool { phase == .checking || isInstalling }
 
     private var isInstalling: Bool {
-        switch phase {
-        case .downloading, .installing: true
-        case .idle, .checking, .upToDate, .failed: false
-        }
+        if case .downloading = phase { true } else { phase == .installing }
     }
 
     /// Why this copy doesn't look for updates at all.
