@@ -8,7 +8,12 @@ struct VisualizerView: View {
     let live: LiveSound
 
     var body: some View {
-        picture
+        HStack(spacing: 0) {
+            picture
+            if model.showsMeters {
+                MetersPanel(live: live, isMoving: model.isMoving).transition(.move(edge: .trailing))
+            }
+        }
         .background(.black)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -140,6 +145,9 @@ private struct VisualizerControls: View {
     }
 
     @ViewBuilder private var switches: some View {
+        ControlButton(symbol: "gauge.with.dots.needle.67percent", title: L("meters.title"), key: "M", isOn: model.showsMeters) {
+            withAnimation(.snappy) { model.showsMeters.toggle() }
+        }
         ControlButton(symbol: model.staysOnTop ? "pin.fill" : "pin", title: L("visual.on_top"), key: "T", isOn: model.staysOnTop) { model.staysOnTop.toggle() }
         ControlButton(
             symbol: model.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", title: L("visual.full_screen"), key: "F",

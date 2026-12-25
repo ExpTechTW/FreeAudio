@@ -7,6 +7,7 @@ import SwiftUI
 final class VisualizerModel {
     var style: VisualStyle { didSet { UserDefaults.standard.set(style.rawValue, forKey: "visualizer.style"); renderer?.style = style } }
     var palette: VisualPalette { didSet { UserDefaults.standard.set(palette.rawValue, forKey: "visualizer.palette"); renderer?.palette = palette } }
+    var showsMeters: Bool { didSet { UserDefaults.standard.set(showsMeters, forKey: "visualizer.meters"); onChange() } }
     var staysOnTop: Bool { didSet { UserDefaults.standard.set(staysOnTop, forKey: "visualizer.onTop"); onChange() } }
 
     /// The controls show while the pointer moves.
@@ -24,6 +25,7 @@ final class VisualizerModel {
         let defaults = UserDefaults.standard
         style = defaults.string(forKey: "visualizer.style").flatMap(VisualStyle.init(rawValue:)) ?? .bars
         palette = defaults.string(forKey: "visualizer.palette").flatMap(VisualPalette.init(rawValue:)) ?? .ocean
+        showsMeters = defaults.bool(forKey: "visualizer.meters")
         staysOnTop = defaults.bool(forKey: "visualizer.onTop")
         renderer = VisualizerRenderer(live: live)
         renderer?.style = style
@@ -55,7 +57,7 @@ final class VisualizerModel {
     }
 }
 
-/// The visualizer: a dark window that shows what plays.
+/// The visualizer: a dark window that shows what plays, with meters beside it when asked.
 @MainActor
 final class VisualizerWindow: NSObject, NSWindowDelegate {
     static let shared = VisualizerWindow()
@@ -65,6 +67,8 @@ final class VisualizerWindow: NSObject, NSWindowDelegate {
     private var window: KeyWindow?
     private var model: VisualizerModel?
     private var isWatching = false
+    /// Keeps the loudness going while the window is covered and draws nothing.
+    private var pump: Timer?
     /// Keeps the display on while it plays in full screen.
     private var awake: NSObjectProtocol?
 
@@ -123,9 +127,21 @@ final class VisualizerWindow: NSObject, NSWindowDelegate {
         let live = models.audio.live
         let visible = window.occlusionState.contains(.visible)
         model.renderer?.isPaused = !visible
-        if visible != isWatching {
-            isWatching = visible
-            if visible { live.open() } else { live.close() }
+        // Covered, only the meters still need the sound.
+        let watches = visible || model.showsMeters
+        if watches != isWatching {
+            isWatching = watches
+            if watches { live.open() } else { live.close() }
+        }
+        if model.showsMeters, !live.measuresLoudness { live.resetLoudness() }
+        live.measuresLoudness = model.showsMeters
+        if model.showsMeters, !visible {
+            if pump == nil {
+                pump = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in MainActor.assumeIsolated { live.update() } }
+            }
+        } else {
+            pump?.invalidate()
+            pump = nil
         }
 
         window.level = model.staysOnTop && !model.isFullScreen ? .floating : .normal
@@ -153,7 +169,9 @@ final class VisualizerWindow: NSObject, NSWindowDelegate {
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "c": model.nextPalette()
             case "f": model.toggleFullScreen()
+            case "m": withAnimation(.snappy) { model.showsMeters.toggle() }
             case "t": model.staysOnTop.toggle()
+            case "r" where model.showsMeters: models?.audio.live.resetLoudness()
             case "\u{1B}" where model.isFullScreen: model.toggleFullScreen()
             case let key?:
                 guard let number = Int(key), VisualStyle.allCases.indices.contains(number - 1) else { return false }
@@ -179,8 +197,11 @@ final class VisualizerWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let live = models?.audio.live else { return }
+        pump?.invalidate()
+        pump = nil
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
+        live.measuresLoudness = false
         if isWatching { live.close() }
         isWatching = false
         // Let go, so nothing of it keeps drawing behind the scenes.

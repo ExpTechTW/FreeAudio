@@ -23,6 +23,9 @@ final class LiveSound {
     /// The last moment's samples of each channel, starting where the wave crosses zero so it stands still.
     private(set) var waveLeft = [Float](repeating: 0, count: waveLength)
     private(set) var waveRight = [Float](repeating: 0, count: waveLength)
+    private(set) var meter = LoudnessMeter(sampleRate: 48_000)
+    /// The loudness is only worked out while its numbers are shown.
+    var measuresLoudness = false
     /// Whether there's sound, and whether the picture moves: it still settles after it.
     private(set) var isPlaying = false
     private(set) var isMoving = false
@@ -36,6 +39,7 @@ final class LiveSound {
     private var lastSound = -1.0
     private var delay = 0.0
     private var delayRead = -10.0
+    private var measured = 0
     /// Room for the long window of each channel, and for the short one.
     private var left: [Float] = [], right: [Float] = [], shortLeft: [Float] = [], shortRight: [Float] = []
 
@@ -88,7 +92,10 @@ final class LiveSound {
         }
         isPlaying = arrives && now - lastSound < 1
         isMoving = isPlaying || !bars.isStill
+        if measuresLoudness { measure(upTo: frames, rate: rate) } else { measured = frames }
     }
+
+    func resetLoudness() { meter.reset() }
 
     private func makeRoom() {
         left = [Float](repeating: 0, count: spectrum.longSize)
@@ -126,5 +133,18 @@ final class LiveSound {
             if slope > steepest { (start, steepest) = (i, slope) }
         }
         for i in 0..<Self.waveLength { (waveLeft[i], waveRight[i]) = (left[start + i * step], right[start + i * step]) }
+    }
+
+    /// Loudness covers every sample once, unlike a picture, which only needs the latest.
+    private func measure(upTo frames: Int, rate: Double) {
+        if meter.sampleRate != rate { meter = LoudnessMeter(sampleRate: rate) }
+        // Too far behind to catch up on, e.g. after the display slept.
+        if frames - measured > SampleRing.capacity / 2 { measured = frames }
+        while measured < frames {
+            let count = min(frames - measured, left.count)
+            measured += count
+            ring.read(&left, &right, count: count, upTo: measured)
+            meter.process(left, right, frames: count)
+        }
     }
 }

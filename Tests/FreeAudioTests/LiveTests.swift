@@ -3,6 +3,106 @@ import Foundation
 import Testing
 @testable import FreeAudio
 
+/// A 1 kHz stereo tone per part, one after another, as EBU's minimum requirement tests describe them.
+private func tones(_ parts: [(seconds: Double, level: Double)], sampleRate: Double = 48_000, frequency: Double = 1_000) -> [Float] {
+    var samples: [Float] = []
+    for part in parts {
+        let amplitude = pow(10, part.level / 20)
+        for _ in 0..<Int((part.seconds * sampleRate).rounded()) {
+            samples.append(Float(amplitude * sin(2 * .pi * frequency * Double(samples.count) / sampleRate)))
+        }
+    }
+    return samples
+}
+
+private func measure(_ left: [Float], _ right: [Float]? = nil, sampleRate: Double = 48_000, each: ((LoudnessMeter.Reading) -> Void)? = nil) -> LoudnessMeter.Reading {
+    let right = right ?? left
+    var meter = LoudnessMeter(sampleRate: sampleRate)
+    var offset = 0
+    while offset < left.count {
+        // As uneven as a display's frames make it.
+        let count = min(offset % 3 == 0 ? 801 : 512, left.count - offset)
+        left.withUnsafeBufferPointer { left in
+            right.withUnsafeBufferPointer { right in meter.process(left.baseAddress! + offset, right.baseAddress! + offset, frames: count) }
+        }
+        offset += count
+        each?(meter.reading)
+    }
+    return meter.reading
+}
+
+/// EBU Tech 3341 (2023), table 1, and Tech 3342, table 1; the numbers are the cases'.
+@Suite struct LoudnessMeterTests {
+    @Test(arguments: [(-23.0, 48_000.0), (-33, 48_000), (-23, 44_100), (-23, 96_000), (-23, 192_000)])
+    func aSteadyTone(level: Double, sampleRate: Double) throws {   // 1, 2
+        let reading = measure(tones([(20, level)], sampleRate: sampleRate), sampleRate: sampleRate)
+        for value in [reading.momentary, reading.shortTerm, reading.integrated] { #expect(abs(try #require(value) - level) <= 0.1) }
+    }
+
+    @Test(arguments: [
+        [(10.0, -36.0), (60, -23), (10, -36)],                       // 3
+        [(10, -72), (10, -36), (60, -23), (10, -36), (10, -72)],     // 4
+        [(20, -26), (20.1, -20), (20, -26)],                         // 5
+    ] as [[(Double, Double)]])
+    func integratedLeavesOutQuietParts(parts: [(Double, Double)]) throws {
+        #expect(abs(try #require(measure(tones(parts.map { ($0.0, $0.1) })).integrated) + 23) <= 0.1)
+    }
+
+    @Test func shortTermAndMomentaryCoverTheirWindows() {
+        var seconds = 0.0, worst = (shortTerm: 0.0, momentary: 0.0)
+        _ = measure(tones((0..<5).flatMap { _ in [(1.34, -20.0), (1.66, -30.0)] })) { reading in   // 9
+            seconds = reading.seconds
+            if seconds > 3.2, let level = reading.shortTerm { worst.shortTerm = max(worst.shortTerm, abs(level + 23)) }
+        }
+        _ = measure(tones((0..<25).flatMap { _ in [(0.18, -20.0), (0.22, -30.0)] })) { reading in   // 12
+            if reading.seconds > 1, let level = reading.momentary { worst.momentary = max(worst.momentary, abs(level + 23)) }
+        }
+        #expect(worst.shortTerm <= 0.1 && worst.momentary <= 0.1)
+    }
+
+    @Test(arguments: [
+        (4.0, 0.5, 0.0, -6.0), (4, 0.5, 45, -6), (6, 0.5, 60, -6), (8, 0.5, 67.5, -6), (4, 1.41, 45, 3),   // 15–19
+    ] as [(Double, Double, Double, Double)])
+    func truePeaksBetweenSamples(divisor: Double, amplitude: Double, phase: Double, expected: Double) throws {
+        for sampleRate in [44_100.0, 48_000, 96_000] {
+            let count = Int(sampleRate), fade = sampleRate / 100
+            let samples = (0..<count).map { i in
+                let envelope = min(1, Double(i) / fade, Double(count - i) / fade)
+                return Float(amplitude * envelope * sin(2 * .pi * Double(i) / divisor + phase * .pi / 180))
+            }
+            let peak = try #require(measure(samples, sampleRate: sampleRate).truePeak)
+            #expect(peak >= expected - 0.4 && peak <= expected + 0.2, "\(sampleRate): \(peak)")
+        }
+    }
+
+    @Test(arguments: [
+        ([-20.0, -30.0], 10.0), ([-20, -15], 5), ([-40, -20], 20), ([-50, -35, -20, -35, -50], 15),   // 3342: 1–4
+    ] as [([Double], Double)])
+    func loudnessRange(levels: [Double], expected: Double) throws {
+        #expect(abs(try #require(measure(tones(levels.map { (20, $0) })).range) - expected) <= 1)
+    }
+
+    @Test func resetStartsOver() {
+        var meter = LoudnessMeter(sampleRate: 48_000)
+        let loud = tones([(4, -10)]), quiet = tones([(4, -30)])
+        meter.process(loud, loud, frames: loud.count)
+        meter.reset()
+        #expect(meter.reading.integrated == nil && meter.reading.truePeak == nil)
+        for start in stride(from: 0, to: quiet.count, by: 480) {
+            quiet.withUnsafeBufferPointer { meter.process($0.baseAddress! + start, $0.baseAddress! + start, frames: 480) }
+        }
+        #expect(abs((meter.reading.integrated ?? 0) + 30) < 0.1 && (meter.reading.truePeak ?? 0) < -29.5)
+    }
+
+    @Test func correlationTellsMonoFromOppositeChannels() throws {
+        let tone = tones([(2, -12)]), other = tones([(2, -12)], frequency: 1_370)
+        #expect(try #require(measure(tone).correlation) > 0.999)
+        #expect(try #require(measure(tone, tone.map { -$0 }).correlation) < -0.999)
+        #expect(abs(try #require(measure(tone, other).correlation)) < 0.05)
+        #expect(measure([Float](repeating: 0, count: 4_800)).correlation == nil)
+    }
+}
+
 @Suite struct SpectrumTests {
     private func levels(_ frequency: Double, amplitude: Double, sampleRate: Double = 48_000) -> [Float] {
         let spectrum = Spectrum(sampleRate: sampleRate)
@@ -78,7 +178,7 @@ import Testing
     }
 }
 
-/// What draws the sound: it follows what the ring holds.
+/// What draws the sound: it follows what the ring holds, and only counts loudness while asked.
 @MainActor @Suite struct LiveSoundTests {
     private func write(_ seconds: Double, to ring: SampleRing, frequency: Double = 440, amplitude: Double = 0.25, from start: Int = 0) {
         let samples = (0..<Int(seconds * 48_000)).map { Float(amplitude * sin(2 * .pi * frequency * Double($0 + start) / 48_000)) }
@@ -97,7 +197,7 @@ import Testing
             time += 1 / 60
             live.update(at: time)
         }
-        #expect(live.isMoving && live.bars.energy > 0)
+        #expect(live.isMoving && live.bars.energy > 0 && live.meter.reading.seconds == 0)
         #expect(abs((live.waveLeft.max() ?? 0) - 0.25) < 0.01 && abs(live.waveLeft[0]) < 0.02 && live.waveLeft[5] > 0)
         for _ in 0..<300 { time += 1 / 60; live.update(at: time) }
         #expect(!live.isMoving && live.waveLeft.allSatisfy { abs($0) < 0.001 })
@@ -116,6 +216,22 @@ import Testing
         write(0.1, to: ring)
         live.update(at: time + 0.02)
         #expect(live.isMoving && live.isPlaying)
+    }
+
+    @Test func measuresEverySampleOnceHoweverOftenItsAsked() {
+        let ring = SampleRing(), live = LiveSound(ring: ring)
+        ring.isOpen = true
+        live.measuresLoudness = true
+        var time = 100.0
+        for frame in 0..<40 {
+            write(0.05, to: ring, frequency: 1_000, from: frame * 2_400)
+            time += 0.05
+            live.update(at: time)
+            live.update(at: time + 0.002)
+        }
+        #expect(abs(live.meter.reading.seconds - 2) < 0.001)
+        live.resetLoudness()
+        #expect(live.meter.reading.seconds == 0 && live.meter.reading.integrated == nil)
     }
 
     @Test func aViewLeavingWhileAnotherStaysKeepsItWatched() {
