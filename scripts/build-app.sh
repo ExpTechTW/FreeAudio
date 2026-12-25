@@ -43,7 +43,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/FreeAudio" "$APP/Contents/MacOS/FreeAudio"
 cp -R "$BIN/FreeAudio_FreeAudio.bundle" "$APP/Contents/Resources/"
-cp Packaging/AppIcon.icns "$APP/Contents/Resources/"
+cp Packaging/Assets.car Packaging/AppIcon.icns "$APP/Contents/Resources/"
 cp -R Packaging/*.lproj "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -56,6 +56,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key><string>FreeAudio</string>
     <key>CFBundleExecutable</key><string>FreeAudio</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$TRAIN</string>
     <key>CFBundleVersion</key><string>$CODE</string>
