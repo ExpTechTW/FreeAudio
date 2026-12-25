@@ -196,6 +196,8 @@ struct DeviceSections: View {
             }
             .help(L("loudness.help"))
         }
+
+        Section(L("format.title")) { OutputFormatRows(device: device) }
     }
 
     private func change(_ edit: (inout DeviceAudioSettings) -> Void) { audio.updateDeviceSettings(for: device, edit) }

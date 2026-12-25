@@ -366,6 +366,12 @@
 "loudness.help" = "Restores the bass the ear loses at low volume. The rest is turned down as much to leave room, so nothing distorts.";
 "loudness.now" = "Adds %@ dB of bass at the current volume";
 "loudness.none" = "Loud enough now, nothing to add";
+"format.title" = "Output Format";
+"format.rate" = "Sample Rate";
+"format.depth" = "Bit Depth";
+"format.integer" = "%d-bit integer";
+"format.float" = "%d-bit float";
+"format.help" = "macOS doesn't have to resample when this matches the music file.";
 "action.visualizer" = "Visualizer";
 "settings.live" = "Live Spectrum";
 "settings.spectrum" = "Show the spectrum at the top of the menu";

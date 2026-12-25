@@ -366,6 +366,12 @@
 "loudness.help" = "小さな音量で聞こえにくくなる低音を補います。ひずまないよう、全体を同じ dB だけ下げて余裕を作ります。";
 "loudness.now" = "現在の音量に合わせて低音を %@ dB 補っています";
 "loudness.none" = "十分な音量なので補っていません";
+"format.title" = "出力フォーマット";
+"format.rate" = "サンプルレート";
+"format.depth" = "ビット深度";
+"format.integer" = "%d ビット整数";
+"format.float" = "%d ビット浮動小数点";
+"format.help" = "音楽ファイルと同じにすると、macOS での再サンプリングが不要になります。";
 "action.visualizer" = "ビジュアライザ";
 "settings.live" = "ライブスペクトラム";
 "settings.spectrum" = "メニューの一番上にスペクトラムを表示";

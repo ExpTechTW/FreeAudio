@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 import Testing
 @testable import FreeAudio
@@ -123,5 +124,17 @@ import Testing
         live.onWatch = { changes.append($0) }
         live.open(); live.open(); live.close()
         #expect(live.isWatched && changes == [true])
+    }
+}
+
+@Suite struct OutputFormatTests {
+    @Test func offersTheRatesADeviceLists() {
+        let ranges = [AudioValueRange(mMinimum: 48_000, mMaximum: 48_000), AudioValueRange(mMinimum: 44_100, mMaximum: 44_100)]
+        #expect(OutputFormat.rates(in: ranges) == [44_100, 48_000])
+        #expect(OutputFormat.rates(in: [AudioValueRange(mMinimum: 40_000, mMaximum: 100_000)]) == [44_100, 48_000, 88_200, 96_000])
+    }
+
+    @Test func tellsSampleSizesApart() {
+        #expect(OutputFormat.Depth(bits: 32, isFloat: true) != OutputFormat.Depth(bits: 32, isFloat: false))
     }
 }
