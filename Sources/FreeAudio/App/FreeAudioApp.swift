@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Menu bar only, also when started without the app bundle (e.g. `swift run`).
         NSApp.setActivationPolicy(.accessory)
         SettingsWindow.shared.models = .init(audio: audio, language: language, updater: updater, shortcuts: shortcuts)
+        VisualizerWindow.shared.models = SettingsWindow.shared.models
         shortcuts.perform = { [weak self] action in self?.runShortcut(action) }
         updater.start()
     }

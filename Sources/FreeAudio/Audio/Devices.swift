@@ -120,6 +120,19 @@ enum AudioDevices {
         return nil
     }
 
+    /// How long the device takes from being handed a sound to playing it, in seconds; most over Bluetooth.
+    static func outputLatency(_ id: AudioDeviceID) -> Double {
+        func frames(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> Double {
+            Double(CA.value(object, CA.address(selector, scope: scope), fallback: UInt32(0)))
+        }
+        let output = kAudioObjectPropertyScopeOutput
+        let stream = CA.array(id, CA.address(kAudioDevicePropertyStreams, scope: output), as: AudioStreamID.self).first
+        let total = frames(id, kAudioDevicePropertyLatency, output) + frames(id, kAudioDevicePropertySafetyOffset, output)
+            + frames(id, kAudioDevicePropertyBufferFrameSize, output) + (stream.map { frames($0, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal) } ?? 0)
+        let rate = CA.value(id, CA.address(kAudioDevicePropertyNominalSampleRate), fallback: 48_000.0)
+        return rate > 0 ? min(total / rate, 1) : 0
+    }
+
     // MARK: Mute
 
     static func isMuted(_ device: AudioDevice, _ direction: DeviceDirection) -> Bool {

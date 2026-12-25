@@ -241,6 +241,8 @@ struct PersistedState: StoredSettings {
     var mutedMicrophones: [String]?
     /// Volumes to give back when a microphone held at zero is unmuted in FreeAudio, by UID.
     var parkedMicrophones: [String: Double] = [:]
+    /// Draws what plays at the top of the menu bar panel.
+    var showsSpectrum = true
     var perAppEnabled = true
     var globalMultiOutput = false
     var globalOutputUIDs: [String] = []
@@ -266,6 +268,7 @@ struct PersistedState: StoredSettings {
         try container.update(&deviceLevels, .deviceLevels)
         mutedMicrophones = try container.decodeIfPresent([String].self, forKey: .mutedMicrophones)
         try container.update(&parkedMicrophones, .parkedMicrophones)
+        try container.update(&showsSpectrum, .showsSpectrum)
         try container.update(&perAppEnabled, .perAppEnabled)
         try container.update(&globalMultiOutput, .globalMultiOutput)
         try container.update(&globalOutputUIDs, .globalOutputUIDs)

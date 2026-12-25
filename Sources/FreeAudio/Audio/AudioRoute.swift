@@ -58,7 +58,7 @@ final class AudioRoute {
     private var observedCycles: UInt64 = 0
     private var measured: (energy: Double, frames: UInt64) = (0, 0)
 
-    init(spec: RouteSpec, appControl: StageControl?, deviceControl: StageControl?) throws {
+    init(spec: RouteSpec, appControl: StageControl?, deviceControl: StageControl?, ring: SampleRing? = nil) throws {
         self.spec = spec
         description = Self.makeDescription(spec)
         try check(AudioHardwareCreateProcessTap(description, &tapID), "error.create_process_tap")
@@ -67,6 +67,8 @@ final class AudioRoute {
         do {
             let configuration = Self.aggregateConfiguration(spec: spec, tap: description.uuid)
             try check(AudioHardwareCreateAggregateDevice(configuration as CFDictionary, &aggregateID), "error.create_mixer_output")
+
+            if spec.key.isMeter { setLive(ring?.isOpen == true) }
 
             let sampleRate = CA.value(aggregateID, CA.address(kAudioDevicePropertyNominalSampleRate), fallback: Float64(48_000))
             let stereo = Self.stereoPair(of: deviceUID)
@@ -80,7 +82,8 @@ final class AudioRoute {
                 rightChannel: stereo.right,
                 tapLeftChannel: tapStereo.left,
                 tapRightChannel: tapStereo.right,
-                measures: spec.key.isMeter
+                measures: spec.key.isMeter,
+                ring: spec.key.isMeter ? ring : nil
             )
             self.renderer = renderer
             try check(AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggregateID, nil, renderer.makeIOBlock()), "error.create_audio_processor")
@@ -210,6 +213,16 @@ final class AudioRoute {
             kAudioSubTapDriftCompensationKey: !spec.key.isMeter && spec.key.tapDeviceUID != deviceUID,
         ]]
         return configuration
+    }
+
+    /// How often a meter passes on what it hears. Asked once a second, nobody waits for it: with the largest buffer the
+    /// processor wakes up for it 12 times a second rather than the 94 that a moving picture needs.
+    func setLive(_ live: Bool) {
+        let range = CA.value(aggregateID, CA.address(kAudioDevicePropertyBufferFrameSizeRange), fallback: AudioValueRange())
+        guard range.mMaximum > 0 else { return }
+        let rate = CA.value(aggregateID, CA.address(kAudioDevicePropertyNominalSampleRate), fallback: Float64(48_000))
+        let frames = live ? max(512 * (rate / 48_000).rounded(), 512) : 4096
+        CA.set(aggregateID, CA.address(kAudioDevicePropertyBufferFrameSize), value: UInt32(frames.clamped(to: range.mMinimum...range.mMaximum)))
     }
 
     /// Keeps the device's own inputs (e.g. a headset microphone) off; only the tap stream is read.

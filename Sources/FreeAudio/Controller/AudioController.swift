@@ -38,6 +38,7 @@ final class AudioController {
     let usage: UsageStats
     let hearing: HearingMonitor
     let routes = RouteEngine()
+    @ObservationIgnored private(set) lazy var live = LiveSound(ring: routes.ring)
     private let history: HistoryStore?
     @ObservationIgnored private(set) lazy var monitor = ProcessMonitor { [weak self] in self?.processesChanged() }
     @ObservationIgnored var switching = Switching()
@@ -82,6 +83,7 @@ final class AudioController {
         routes.appStage = { [weak self] in self?.stage(forApp: $0) ?? StageSetup() }
         routes.deviceStage = { [weak self] in self?.deviceSettings(for: $0).stage ?? StageSetup() }
         routes.onStale = { [weak self] in self?.reconcileRoutes() }
+        setUpLive()
         hearing.onMonitoringChange = { [weak self] in self?.reconcileRoutes() }
         refreshDevices()
         systemListeners = [
@@ -338,7 +340,7 @@ final class AudioController {
                 RoutePlan.App(id: app.id, processes: app.processes, playsOn: devicesInUse(app), outputMissing: appOutputMissing(app.id))
             },
             own: activity.ownProcesses + activity.reRouters,
-            meter: hearing.settings.monitoring
+            meter: hearing.settings.monitoring || live.isWatched
         )
     }
 }

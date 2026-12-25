@@ -65,6 +65,8 @@ private struct Overview: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Without the permission there's nothing to draw; the section below asks for it.
+            if audio.state.showsSpectrum, audio.permission == .authorized { LiveStrip(live: audio.live) }
             OutputSection(open: open)
             AppOutputsSection(open: open)
             PanelDivider()
@@ -447,6 +449,11 @@ private struct Footer: View {
                     }
                 }
                 .disabled(updater.isBusy)
+            }
+            MenuRow(shortcut: KeyboardShortcut("t")) {
+                VisualizerWindow.shared.show()
+            } label: {
+                ShortcutLabel(title: L("action.visualizer"), keys: "⌘T")
             }
             MenuRow(shortcut: KeyboardShortcut(",")) {
                 SettingsWindow.shared.show()

@@ -519,6 +519,8 @@ final class RouteRenderer: @unchecked Sendable {
     private var limiterGain: Float = 1
     private let delay: DelayLine?
     private let weighting: UnsafeMutablePointer<Biquad>?
+    /// Where a meter passes on what it hears, for what's drawn live.
+    private let ring: SampleRing?
     private var energyTotal = 0.0
     private var framesTotal: UInt64 = 0
 
@@ -526,7 +528,7 @@ final class RouteRenderer: @unchecked Sendable {
     /// `tapLeftChannel`/`tapRightChannel` pick the stereo pair out of a tap that carries a device's own channels.
     init(
         sampleRate: Double, appStage: StageProcessor?, deviceStage: StageProcessor?, leftChannel: Int = 0, rightChannel: Int = 1,
-        tapLeftChannel: Int = 0, tapRightChannel: Int = 1, measures: Bool = false
+        tapLeftChannel: Int = 0, tapRightChannel: Int = 1, measures: Bool = false, ring: SampleRing? = nil
     ) {
         self.sampleRate = sampleRate
         self.appStage = appStage
@@ -535,6 +537,7 @@ final class RouteRenderer: @unchecked Sendable {
         self.rightChannel = rightChannel
         self.tapLeftChannel = tapLeftChannel
         self.tapRightChannel = tapRightChannel
+        self.ring = ring
         delay = deviceStage.map {
             DelayLine(sampleRate: sampleRate, block: Self.capacity, delay: Self.frames($0.parameters.delay, at: sampleRate))
         }
@@ -589,6 +592,7 @@ final class RouteRenderer: @unchecked Sendable {
             limit(frames: count, boosting: boosting)
             delay?.process(left, right, frames: count, delay: delayFrames)
             if weighting != nil { measure(frames: count) }
+            ring?.write(left, right, frames: count, sampleRate: sampleRate)
             write(outputs, offset: offset, frames: count)
             offset += count
         }

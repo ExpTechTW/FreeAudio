@@ -31,6 +31,19 @@ struct GeneralPage: View {
                 }
             }
 
+            Section(L("settings.live")) {
+                Toggle(isOn: Binding(get: { audio.state.showsSpectrum }, set: { audio.setShowsSpectrum($0) })) {
+                    Text(L("settings.spectrum"))
+                    Text(L("settings.spectrum_hint"))
+                }
+                LabeledContent {
+                    Button(L("settings.visualizer_open")) { VisualizerWindow.shared.show() }
+                } label: {
+                    Text(L("settings.visualizer"))
+                    Text(L("settings.visualizer_hint"))
+                }
+            }
+
             Section(L("settings.permission")) {
                 LabeledContent {
                     PermissionStatus(permission: audio.permission)

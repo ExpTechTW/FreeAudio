@@ -12,7 +12,7 @@ enum RoutePlan {
     }
 
     /// `own` are processes never tapped: FreeAudio itself, and other tools that play back what they capture. `meter`
-    /// adds a route measuring what the default device plays, for hearing exposure.
+    /// adds a route measuring what the default device plays, for hearing exposure and the live picture.
     static func routes(
         defaultUID: String, outputs: Set<String>, silenced: Set<String>, state: PersistedState, apps: [App], own: [AudioObjectID],
         meter: Bool = false

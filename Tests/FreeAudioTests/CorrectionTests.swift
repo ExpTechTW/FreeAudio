@@ -32,4 +32,9 @@ import Testing
         let text = (1...40).map { "Filter \($0): ON PK Fc \(100 * $0) Hz Gain 1 dB Q 1" }.joined(separator: "\n")
         #expect(try #require(HeadphoneCorrection.parse(text, name: "x")).filters.count == FilterSet.correctionCapacity)
     }
+
+    @Test func namesNotesAndFrequencies() {
+        #expect(Pitch.name(of: 440) == "A4" && Pitch.name(of: 261.63) == "C4" && Pitch.name(of: 27.5) == "A0" && Pitch.name(of: 20) == "D♯0")
+        #expect(hertz(440) == "440 Hz" && hertz(1_250) == "1.25 kHz" && hertz(12_345) == "12.3 kHz" && signed(-3.14) == "−3.1")
+    }
 }

@@ -14,6 +14,8 @@ final class RouteEngine {
     private(set) var takenOver: Set<AudioObjectID> = []
     /// Why the last route couldn't be built, until one can.
     private(set) var lastError: String?
+    /// What the meter hears, while something draws it.
+    let ring = SampleRing()
 
     private var routes: [RouteKey: AudioRoute] = [:]
     private var lingering: [RouteKey: Date] = [:]
@@ -40,7 +42,7 @@ final class RouteEngine {
             }
             if let retry = retryAfter[key], retry > now { continue }
             do {
-                routes[key] = try AudioRoute(spec: spec, appControl: appControl(for: key), deviceControl: deviceControl(for: key.deviceUID))
+                routes[key] = try AudioRoute(spec: spec, appControl: appControl(for: key), deviceControl: deviceControl(for: key.deviceUID), ring: ring)
                 retryAfter[key] = nil
             } catch {
                 retryAfter[key] = now.addingTimeInterval(5)
@@ -83,6 +85,12 @@ final class RouteEngine {
     /// What the meter measured since it was last asked.
     func takeMeasurement() -> (meanSquare: Double, seconds: Double)? {
         routes.first { $0.key.isMeter }?.value.takeMeasurement()
+    }
+
+    /// Has the meter pass on its sound for a live picture, often enough to look smooth.
+    func setLive(_ live: Bool) {
+        ring.isOpen = live
+        for (key, route) in routes where key.isMeter { route.setLive(live) }
     }
 
     /// Stops every route; the next `reconcile` builds them again.
