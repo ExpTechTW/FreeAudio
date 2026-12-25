@@ -178,6 +178,18 @@ struct DeviceSections: View {
 
         Section(L("detail.hifi")) {
             ParametricEqualizerRow(correction: settings.correction, onChange: { correction in change { $0.correction = correction } }, open: openEqualizer)
+            // On loudspeakers both ears hear both channels anyway.
+            if device.kind == .headphones || settings.crossfeed != .off {
+                LabeledContent {
+                    Picker(L("crossfeed.title"), selection: bind(settings.crossfeed) { $0.crossfeed = $1 }) {
+                        ForEach(Crossfeed.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                } label: {
+                    RowLabel(title: L("crossfeed.title"), detail: L("crossfeed.help"))
+                }
+            }
         }
     }
 

@@ -21,6 +21,23 @@ enum ChannelMode: String, Codable, CaseIterable, Identifiable, Sendable {
     var title: String { L("channels.\(rawValue)") }
 }
 
+/// Lets each ear hear a little of the other channel, as from loudspeakers, so headphones don't pin every instrument to
+/// one side. The settings and the filters are Boris Mikhaylov's Bauer stereophonic-to-binaural DSP (bs2b).
+enum Crossfeed: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off, natural, chuMoy, janMeier
+    var id: Self { self }
+    var title: String { L("crossfeed.\(rawValue)") }
+
+    /// Up to which frequency sound passes to the other ear, and how much quieter it gets there.
+    fileprivate var circuit: (cutoff: Double, decibels: Double) {
+        switch self {
+        case .off, .natural: (700, 4.5)
+        case .chuMoy: (700, 6)
+        case .janMeier: (650, 9.5)
+        }
+    }
+}
+
 /// Filter shapes from the Audio EQ Cookbook, the ones AutoEq and Equalizer APO profiles use.
 enum FilterKind: Int, Codable, CaseIterable, Sendable {
     case peak, lowShelf, highShelf, lowPass, highPass
@@ -78,6 +95,7 @@ struct StageSetup: Equatable, Sendable {
     var correction: HeadphoneCorrection?
     var channels = ChannelMode.stereo
     var leveling = false
+    var crossfeed = Crossfeed.off
     /// Seconds, up to `DelayLine.maximum`; only a device's stage has one.
     var delay = 0.0
 }
@@ -88,6 +106,7 @@ struct StageParameters: Sendable {
     var gainRight: Float = 1
     var channels = ChannelMode.stereo
     var leveling = false
+    var crossfeed = Crossfeed.off
     var delay: Float = 0
     var filters = FilterSet()
     var filtersBoost = false
@@ -126,6 +145,7 @@ final class StageControl: Sendable {
             $0.gainRight = Float(setup.gainRight) * scale
             $0.channels = setup.channels
             $0.leveling = setup.leveling
+            $0.crossfeed = setup.crossfeed
             $0.delay = Float(setup.delay.clamped(to: 0...DelayLine.maximum))
             if $0.filters != bank {
                 $0.filters = bank
@@ -249,6 +269,40 @@ struct Biquad {
     }
 }
 
+/// bs2b's crossfeed: each ear gets its own channel through a filter that raises the highs, and the other one through a
+/// low-pass. Both are first-order.
+struct CrossfeedFilter {
+    private var low = (gain: 0.0, pole: 0.0), high = (direct: 0.0, previous: 0.0, pole: 0.0), scale = 1.0
+    private var lows = SIMD2<Double>.zero, highs = SIMD2<Double>.zero, input = SIMD2<Double>.zero
+
+    init(_ crossfeed: Crossfeed, sampleRate: Double) {
+        let (cutoff, feed) = crossfeed.circuit
+        let lowDecibels = -feed * 5 / 6 - 3
+        let lowGain = pow(10, lowDecibels / 20), highGain = 1 - pow(10, (feed / 6 - 3) / 20)
+        let highCutoff = cutoff * pow(2, (lowDecibels - 20 * log10(highGain)) / 12)
+        let lowPole = exp(-2 * .pi * cutoff / sampleRate), highPole = exp(-2 * .pi * highCutoff / sampleRate)
+        low = (lowGain * (1 - lowPole), lowPole)
+        high = (1 - highGain * (1 - highPole), -highPole, highPole)
+        // Takes back what both together add to the bass.
+        scale = 1 / (1 - highGain + lowGain)
+    }
+
+    mutating func process(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int) {
+        for i in 0..<frames {
+            let x = SIMD2(Double(left[i]), Double(right[i]))
+            lows = low.gain * x + low.pole * lows
+            highs = high.direct * x + high.previous * input + high.pole * highs
+            input = x
+            left[i] = Float((highs.x + lows.y) * scale)
+            right[i] = Float((highs.y + lows.x) * scale)
+        }
+        // A decaying tail turns into denormals, which are slow.
+        func settled(_ value: Double) -> Double { value.isFinite && abs(value) > 1e-18 ? value : 0 }
+        lows = SIMD2(settled(lows.x), settled(lows.y))
+        highs = SIMD2(settled(highs.x), settled(highs.y))
+    }
+}
+
 /// Runs a chain of sections sample by sample: the recursions of different sections don't wait on each other, so the
 /// processor overlaps them, and each sample is converted to and from `Double` only once.
 private func filter(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int,
@@ -352,6 +406,7 @@ final class StageProcessor {
     private let active = UnsafeMutablePointer<Int>.allocate(capacity: FilterSet.capacity)
     private var activeCount = 0
     private var leveler: Leveler
+    private var crossing: (kind: Crossfeed, filter: CrossfeedFilter)?
 
     init(control: StageControl, sampleRate: Double) {
         self.control = control
@@ -390,11 +445,19 @@ final class StageProcessor {
             vDSP_vswap(left, 1, right, 1, vDSP_Length(frames))
         }
         if activeCount > 0 { filter(left, right, frames: frames, sections, active, count: activeCount) }
+        if parameters.crossfeed != .off { crossfeed(left, right, frames: frames) } else { crossing = nil }
         if parameters.leveling || !leveler.isIdle { leveler.process(left, right, frames: frames, on: parameters.leveling) }
         applyGain(left, frames: frames, from: gainLeft, to: parameters.gainLeft)
         applyGain(right, frames: frames, from: gainRight, to: parameters.gainRight)
         gainLeft = parameters.gainLeft
         gainRight = parameters.gainRight
+    }
+
+    private func crossfeed(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, frames: Int) {
+        var filter = crossing.flatMap { $0.kind == parameters.crossfeed ? $0.filter : nil }
+            ?? CrossfeedFilter(parameters.crossfeed, sampleRate: sampleRate)
+        filter.process(left, right, frames: frames)
+        crossing = (parameters.crossfeed, filter)
     }
 
     private func updateCoefficients() {

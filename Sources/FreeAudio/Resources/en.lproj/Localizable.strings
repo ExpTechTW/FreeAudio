@@ -356,6 +356,12 @@
 "filter.high_shelf" = "High Shelf";
 "filter.low_pass" = "Low Pass";
 "filter.high_pass" = "High Pass";
+"crossfeed.title" = "Headphone Crossfeed";
+"crossfeed.help" = "Each ear hears a little of the other channel, as from speakers";
+"crossfeed.off" = "Off";
+"crossfeed.natural" = "Natural";
+"crossfeed.chuMoy" = "Chu Moy";
+"crossfeed.janMeier" = "Jan Meier";
 "action.visualizer" = "Visualizer";
 "settings.live" = "Live Spectrum";
 "settings.spectrum" = "Show the spectrum at the top of the menu";

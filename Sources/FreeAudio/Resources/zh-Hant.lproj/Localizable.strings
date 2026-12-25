@@ -356,6 +356,12 @@
 "filter.high_shelf" = "高頻棚架";
 "filter.low_pass" = "低通";
 "filter.high_pass" = "高通";
+"crossfeed.title" = "耳機交叉饋送";
+"crossfeed.help" = "兩耳都聽到一點對側聲道，像在聽喇叭";
+"crossfeed.off" = "關閉";
+"crossfeed.natural" = "自然";
+"crossfeed.chuMoy" = "Chu Moy";
+"crossfeed.janMeier" = "Jan Meier";
 "action.visualizer" = "視覺化";
 "settings.live" = "即時頻譜";
 "settings.spectrum" = "在選單最上方顯示頻譜";

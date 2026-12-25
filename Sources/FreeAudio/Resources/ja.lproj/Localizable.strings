@@ -356,6 +356,12 @@
 "filter.high_shelf" = "ハイシェルフ";
 "filter.low_pass" = "ローパス";
 "filter.high_pass" = "ハイパス";
+"crossfeed.title" = "ヘッドフォンクロスフィード";
+"crossfeed.help" = "反対側の音も少し聞こえ、スピーカーのように鳴ります";
+"crossfeed.off" = "オフ";
+"crossfeed.natural" = "ナチュラル";
+"crossfeed.chuMoy" = "Chu Moy";
+"crossfeed.janMeier" = "Jan Meier";
 "action.visualizer" = "ビジュアライザ";
 "settings.live" = "ライブスペクトラム";
 "settings.spectrum" = "メニューの一番上にスペクトラムを表示";

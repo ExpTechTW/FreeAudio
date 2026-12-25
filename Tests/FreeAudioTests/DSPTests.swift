@@ -387,6 +387,11 @@ private func renderer(
         #expect(decoded == changed)
         changed.correction?.enabled = false
         #expect(!changed.needsProcessing)
+        #expect(device.crossfeed == .off)
+        changed.crossfeed = .janMeier
+        #expect(changed.needsProcessing && changed.stage.crossfeed == .janMeier)
+        let feeding = try JSONDecoder().decode(DeviceAudioSettings.self, from: JSONEncoder().encode(changed))
+        #expect(feeding == changed)
     }
 
     @Test func hiddenAppsAreRemembered() throws {
@@ -469,6 +474,30 @@ private func renderer(
         #expect(abs(decibels(response(control, frequency: 1_000).left)) < 0.01)
     }
 
+    /// What bs2b itself gives for a click on the left, at 44.1 kHz: samples 0, 1, 8 and 32 of both ears.
+    @Test(arguments: [
+        (Crossfeed.natural, [(0.787519, 0.035434), (-0.021251, 0.032071), (-0.00788, 0.015956), (-0.000263, 0.001457)] as [(Float, Float)]),
+        (.chuMoy, [(0.81625, 0.03169), (-0.019469, 0.028682), (-0.007363, 0.01427), (-0.000263, 0.001303)]),
+        (.janMeier, [(0.865903, 0.022194), (-0.013982, 0.020231), (-0.005728, 0.01058), (-0.000269, 0.001146)]),
+    ])
+    func crossfeedMatchesTheReference(kind: Crossfeed, expected: [(Float, Float)]) {
+        var filter = CrossfeedFilter(kind, sampleRate: 44_100)
+        var left = [Float](repeating: 0, count: 64), right = left
+        left[0] = 1
+        filter.process(&left, &right, frames: 64)
+        for (index, ears) in zip([0, 1, 8, 32], expected) {
+            #expect(abs(left[index] - ears.0) < 2e-6 && abs(right[index] - ears.1) < 2e-6)
+        }
+    }
+
+    @Test func crossfeedLeavesMonoAsLoud() {
+        for kind in Crossfeed.allCases where kind != .off {
+            let control = StageControl()
+            control.update(StageSetup(crossfeed: kind))
+            let bass = decibels(response(control, frequency: 40).left), treble = decibels(response(control, frequency: 10_000).left)
+            #expect(abs(bass) < 0.1 && treble < 0 && treble > -2.5, "\(kind) \(bass) \(treble)")
+        }
+    }
 }
 
 @Suite struct StageEffectTests {
